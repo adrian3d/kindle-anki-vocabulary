@@ -1,5 +1,7 @@
 # Kindle Vocab to Anki
 
+[English](README.md) · **Français**
+
 Plugin [calibre](https://calibre-ebook.com/) qui transforme le vocabulaire et les surlignages d'une Kindle en cartes
 [Anki](https://apps.ankiweb.net/).
 
@@ -37,10 +39,19 @@ Chaque note porte un identifiant stable : réexporter les mêmes mots ne crée p
 
 **Prononciation**
 
-Avec la case « Prononciation », chaque mot (ou flashcard extraite par IA) reçoit un son : l'enregistrement de
-[Wiktionary](https://en.wiktionary.org/) quand il existe (voix humaine, accent américain de préférence), sinon la
-voix de synthèse de l'appareil qui affiche la carte. Les enregistrements sont téléchargés une fois puis gardés en
-cache. Le son est joué au recto de la carte mot → traduction et au verso de la carte inverse.
+Avec la case « Prononciation », chaque mot (ou flashcard extraite par IA) reçoit un son, de la source choisie à
+côté de la case :
+
+| Source | Son |
+|---|---|
+| Wiktionnaire | Enregistrement de [Wiktionary](https://en.wiktionary.org/) quand il existe (voix humaine, accent américain de préférence) |
+| Ollama | Voix du « Modèle Ollama (audio) » des préférences, un modèle de synthèse vocale comme `phonon` |
+
+Sans son de la source, la carte garde la voix de synthèse de l'appareil qui l'affiche. Les sons sont produits une
+fois puis gardés en cache. Le son est joué au recto de la carte mot → traduction et au verso de la carte inverse.
+
+Les modèles de synthèse vocale d'Ollama demandent Ollama 0.40.11 ou plus récent, et ne tournent pour l'instant que
+sur les Mac Apple Silicon (état de novembre 2026).
 
 Le son passe par le `.apkg`, le téléphone et AnkiWeb, pas par le CSV. Les cartes avec son utilisent le type de note
 « Kindle vocabulary (audio) » : les cartes déjà importées avec l'ancien type ne reçoivent pas de son.
@@ -99,7 +110,8 @@ changelog comme description.
 2. Filtrer, cocher les lignes voulues, traduire.
 3. Exporter dans un fichier, vers le téléphone ou vers AnkiWeb.
 
-Les clés d'API, le modèle Claude et le serveur Ollama se règlent dans « Préférences… », en bas de la fenêtre.
+Les clés d'API, le modèle Claude, le serveur Ollama et ses deux modèles (texte et audio) se règlent dans
+« Préférences… », en bas de la fenêtre.
 
 Le plugin parle français quand calibre est en français, anglais sinon. La « Langue du plugin », dans les
 préférences, impose l'une ou l'autre ; elle s'applique à la prochaine ouverture de la fenêtre, et au bouton de la
