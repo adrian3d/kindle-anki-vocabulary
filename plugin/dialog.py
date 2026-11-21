@@ -1126,7 +1126,10 @@ class HighlightsTab(QWidget):
         layout.addWidget(self.table, 1)
         layout.addLayout(actions)
         layout.addLayout(ai_row)
-        layout.addWidget(self.export_bar)
+        citations = QGroupBox(_('Cartes citation des passages cochés : le passage au recto, la référence et le livre au verso'))
+        citations.setLayout(QVBoxLayout())
+        citations.layout().addWidget(self.export_bar)
+        layout.addWidget(citations)
 
         if path:
             self.load(path)
@@ -1192,7 +1195,7 @@ class HighlightsTab(QWidget):
         selected = self.selected()
         notes = [
             apkg.Note(
-                'passage:' + hashlib.sha1(passage.text.encode('utf-8')).hexdigest(), passage.text, passage.book,
+                'passage:' + hashlib.sha1(passage.text.encode('utf-8')).hexdigest(), passage.text, '',
                 book=passage.book, tags=('kindle', 'surlignage', apkg.make_tag(passage.book)),
                 note=' — '.join([*passage.notes, passage.reference]), passage=True,
             )

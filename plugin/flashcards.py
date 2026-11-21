@@ -103,7 +103,7 @@ def extract_flashcards(llm, passages, target, language, cache, on_progress=None,
         if cached is None:
             missing.append(index)
         else:
-            cards_by_passage[index] = [Flashcard(**card) for card in json.loads(cached)]
+            cards_by_passage[index] = [Flashcard(**{**card, 'book': passage.book}) for card in json.loads(cached)]
 
     done = len(passages) - len(missing)
     _notify(on_progress, done, len(passages))

@@ -292,6 +292,8 @@ ENGLISH = {
         'Export as Markdown…',
     'Flashcards par IA : ma langue':
         'AI flashcards: my language',
+    'Cartes citation des passages cochés : le passage au recto, la référence et le livre au verso':
+        'Quote cards of the checked passages: the passage on the front, the reference and the book on the back',
     'Aucun surlignage coché.':
         'No highlight checked.',
     "Le modèle n'a rien trouvé à mettre en carte dans ces passages.":

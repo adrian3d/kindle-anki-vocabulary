@@ -59,3 +59,18 @@ def test_it_renders_markdown_grouped_by_book():
         '**Note** (emp. 10 · 01/01/2026) : Note isolée\n\n'
         '> La peur tue l\'esprit.\n>\n> — emp. 2787-2788 · 31/12/2025\n'
     )
+
+
+def test_it_cleans_the_file_name_of_downloaded_books():
+    content = (
+        'Siege_and_Storm_(Leigh_Bardugo)_(z-library.sk,_1lib.sk,_z-lib.sk) (Leigh Bardugo)\r\n'
+        '- Your Highlight at location 721 | Added on Saturday, 21 November 2026 09:00:00\r\n\r\nknocking the chair over,\r\n'
+        '==========\r\n'
+        'The Lord of the Rings (Vol. 2) (J. R. R. Tolkien)\r\n'
+        '- Your Highlight at location 10 | Added on Saturday, 21 November 2026 09:00:00\r\n\r\nNot all those who wander.\r\n'
+        '==========\r\n'
+    )
+
+    assert [p.book for p in clippings.parse(content)] == [
+        'Siege and Storm (Leigh Bardugo)', 'The Lord of the Rings (Vol. 2) (J. R. R. Tolkien)',
+    ]

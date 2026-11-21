@@ -210,3 +210,13 @@ def test_it_keeps_one_card_per_excerpt_even_across_passages(tmp_path):
     cards = flashcards.extract_flashcards(llm, passages, 'fr', 'French', TranslationCache(tmp_path / 'c.sqlite3'))
 
     assert [c.front for c in cards] == ["keep one's end of the bargain", 'haul somebody back']
+
+
+def test_cached_cards_take_the_current_book_title(tmp_path):
+    cache = TranslationCache(tmp_path / 'cache.sqlite3')
+    answer = {'cards': [card(0, 'expression', 'so much as', 'ne serait-ce que')]}
+    flashcards.extract_flashcards(FakeLlm([answer]), [Passage(PASSAGES[0].text, 'Siege_and_Storm')], 'fr', 'French', cache)
+
+    cards = flashcards.extract_flashcards(FakeLlm([]), PASSAGES[:1], 'fr', 'French', cache)
+
+    assert cards[0].book == 'Siege and Storm'

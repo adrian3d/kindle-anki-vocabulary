@@ -14,6 +14,8 @@ DATE_PATTERNS = (
     re.compile(rf'(?P<day>\d{{1,2}}) (?P<month>[A-Za-z]+) (?P<year>\d{{4}}) {TIME}'),
     re.compile(rf'(?P<month>[A-Za-z]+) (?P<day>\d{{1,2}}), (?P<year>\d{{4}}) {TIME} (?P<meridiem>[AaPp][Mm])'),
 )
+# Les livres venus de sites de téléchargement gardent leur nom de fichier : « Titre_(Auteur)_(site.sk,_autre.sk) (Auteur) ».
+DOWNLOAD_SITES = re.compile(r'\([^()]*\b[\w-]+\.[a-z]{2,3}\b[^()]*\)')
 MONTHS = {
     name: number for number, name in enumerate(
         ('january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october',
@@ -105,7 +107,21 @@ def _parse_entry(block):
         return None
 
     start, end = _parse_location(_value_after(meta.lower(), 'location '))
-    return kind, Passage(lines[0], _value_after(meta.lower(), 'page '), start, end, added, text)
+    return kind, Passage(_clean_title(lines[0]), _value_after(meta.lower(), 'page '), start, end, added, text)
+
+
+def _clean_title(raw):
+    seen = set()
+
+    def first_time(match):
+        group = match.group(0).casefold()
+        if group in seen:
+            return ''
+        seen.add(group)
+        return match.group(0)
+
+    title = re.sub(r'\([^()]*\)', first_time, DOWNLOAD_SITES.sub('', raw.replace('_', ' ')))
+    return ' '.join(title.split()) or raw
 
 
 def _parse_date(raw_date):
