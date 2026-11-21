@@ -6,7 +6,13 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import wave
 from concurrent.futures import ThreadPoolExecutor
+
+try:
+    from calibre_plugins.kindle_vocab_anki.i18n import _
+except ImportError:
+    from i18n import _
 
 API_URL = 'https://en.wiktionary.org/w/api.php'
 USER_AGENT = 'KindleVocabAnki/1.0'
@@ -21,17 +27,24 @@ ISO_639_3 = {
     'ko': 'kor', 'tr': 'tur', 'el': 'ell', 'fi': 'fin', 'hu': 'hun', 'ro': 'ron', 'ca': 'cat',
 }
 ACCENTS = {'en': ('en-us', 'en-gb', 'en-uk'), 'pt': ('pt-br', 'pt-pt'), 'es': ('es-es', 'es-mx')}
+OLLAMA_URL = 'http://localhost:11434'
+# Le PCM que rend Ollama est en 16 bits mono à 24 kHz.
+SPEECH_SAMPLE_RATE = 24000
+
+
+class SpeechError(Exception):
+    pass
 
 
 def is_lookup_candidate(word):
     return bool(word) and '...' not in word and '…' not in word and 'somebody' not in word and 'something' not in word
 
 
-class Pronunciations:
-    def __init__(self, directory, cache, api_url=API_URL, workers=2, pause=1.0, contact=''):
-        self.directory, self.cache, self.api_url, self.workers, self.pause = str(directory), cache, api_url, workers, pause
-        # @see https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_User-Agent_Policy
-        self.user_agent = f'{USER_AGENT} ({contact})' if contact else USER_AGENT
+class AudioSource:
+    workers = 1
+
+    def __init__(self, directory):
+        self.directory = str(directory)
 
     def path(self, filename):
         return os.path.join(self.directory, filename)
@@ -47,6 +60,19 @@ class Pronunciations:
                 if on_progress:
                     on_progress(done, len(items))
         return result
+
+    def fetch(self, word, lang):
+        raise NotImplementedError
+
+
+class Pronunciations(AudioSource):
+    label = 'Wiktionary'
+
+    def __init__(self, directory, cache, api_url=API_URL, workers=2, pause=1.0, contact=''):
+        super().__init__(directory)
+        self.cache, self.api_url, self.workers, self.pause = cache, api_url, workers, pause
+        # @see https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_User-Agent_Policy
+        self.user_agent = f'{USER_AGENT} ({contact})' if contact else USER_AGENT
 
     def fetch(self, word, lang):
         cached = self.cache.get(CACHE_PROVIDER, lang, '', word)
@@ -101,6 +127,48 @@ class Pronunciations:
                     raise
                 delay = error.headers.get('Retry-After', '')
                 time.sleep(min(float(delay), 10) if delay.isdigit() else self.pause * 2 ** attempt)
+
+
+class OllamaSpeech(AudioSource):
+    label = 'Ollama'
+
+    def __init__(self, directory, model, base_url=OLLAMA_URL):
+        super().__init__(directory)
+        self.model = model
+        self.base_url = (base_url or OLLAMA_URL).rstrip('/')
+
+    def fetch(self, word, lang):
+        if not self.model:
+            raise SpeechError(_('Ollama : aucun modèle audio choisi (Préférences du plugin)'))
+        digest = hashlib.sha1(f'{self.model}\n{word}'.encode('utf-8')).hexdigest()[:16]
+        filename = f'kindle-{lang}-tts-{digest}.wav'
+        if os.path.isfile(self.path(filename)):
+            return filename
+        samples = self._synthesize(word)
+        os.makedirs(self.directory, exist_ok=True)
+        partial = self.path(filename) + '.part'
+        with wave.open(partial, 'wb') as output:
+            output.setnchannels(1)
+            output.setsampwidth(2)
+            output.setframerate(SPEECH_SAMPLE_RATE)
+            output.writeframes(samples)
+        os.replace(partial, self.path(filename))
+        return filename
+
+    def _synthesize(self, text):
+        # Le WAV diffusé par Ollama annonce des tailles maximales : on demande le PCM brut et on écrit l'en-tête.
+        payload = json.dumps({'model': self.model, 'input': text, 'response_format': 'pcm'}).encode('utf-8')
+        url = f'{self.base_url}/v1/audio/speech'
+        request = urllib.request.Request(url, data=payload, headers={'Content-Type': 'application/json'})
+        try:
+            with urllib.request.urlopen(request, timeout=300) as response:
+                return response.read()
+        except urllib.error.HTTPError as error:
+            raise SpeechError(_('Ollama : HTTP {code} — {message}').format(
+                code=error.code, message=error.read().decode('utf-8', 'replace')[:300])) from error
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
+            raise SpeechError(_('Ollama : connexion impossible à {url} ({error})').format(
+                url=url, error=getattr(error, 'reason', error))) from error
 
 
 def _choose(files, word, lang):

@@ -92,8 +92,12 @@ ENGLISH = {
         'DeepL API key',
     "Adresse d'Ollama":
         'Ollama address',
-    'Modèle Ollama':
-        'Ollama model',
+    'Modèle Ollama (texte)':
+        'Ollama model (text)',
+    'Modèle Ollama (audio)':
+        'Ollama model (audio)',
+    'Pour les prononciations avec Ollama : un modèle de synthèse vocale, comme phonon.':
+        'For pronunciations with Ollama: a text-to-speech model, such as phonon.',
     'Contact pour Wikimedia':
         'Contact for Wikimedia',
     'Les prononciations viennent de Wikimedia, qui refuse souvent les téléchargements des programmes sans contact : ce contact est joint à chaque requête.':
@@ -198,8 +202,10 @@ ENGLISH = {
         '.apkg package only: with CSV, card directions depend on the note type chosen in Anki.',
     'Prononciation':
         'Pronunciation',
-    "Paquet .apkg, téléphone et AnkiWeb : enregistrement de Wiktionary quand il existe, sinon voix de synthèse de l'appareil qui affiche la carte.":
-        '.apkg package, phone and AnkiWeb: a Wiktionary recording when one exists, otherwise the text-to-speech voice of the device showing the card.',
+    "Paquet .apkg, téléphone et AnkiWeb : son de la source choisie quand elle en fournit un, sinon voix de synthèse de l'appareil qui affiche la carte.":
+        '.apkg package, phone and AnkiWeb: sound from the chosen source when it has one, otherwise the text-to-speech voice of the device showing the card.',
+    'Wiktionnaire : enregistrements de voix humaines, quand il en existe. Ollama : voix du modèle audio choisi dans les préférences.':
+        'Wiktionary: recordings of human voices, when there are any. Ollama: voice of the audio model chosen in the preferences.',
     'Exporter…':
         'Export…',
     'Envoyer au téléphone…':
@@ -308,8 +314,14 @@ ENGLISH = {
         '{count} passage(s) exported to {path}.',
     'Erreur inattendue : {error}':
         'Unexpected error: {error}',
-    'Prononciations Wiktionary : {done}/{total}…':
-        'Wiktionary pronunciations: {done}/{total}…',
+    'Prononciations {source} : {done}/{total}…':
+        '{source} pronunciations: {done}/{total}…',
+    'Ollama : aucun modèle audio choisi (Préférences du plugin)':
+        'Ollama: no audio model chosen (plugin preferences)',
+    'Ollama : HTTP {code} — {message}':
+        'Ollama: HTTP {code} — {message}',
+    'Ollama : connexion impossible à {url} ({error})':
+        'Ollama: could not connect to {url} ({error})',
     '{count} ligne(s) cochée(s) sans contenu exportable sont laissées de côté.':
         '{count} checked row(s) with nothing to export are left out.',
     'Échec : {error}':

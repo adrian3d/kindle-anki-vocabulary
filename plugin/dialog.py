@@ -13,10 +13,10 @@ from qt.core import (
     QTableWidgetItem, QTabWidget, QThread, QToolButton, QVBoxLayout, QWidget, pyqtSignal,
 )
 
-from calibre_plugins.kindle_vocab_anki import ankiweb, apkg, clippings, flashcards, phone, translators, vocab
+from calibre_plugins.kindle_vocab_anki import ankiweb, apkg, audio, clippings, flashcards, phone, translators, vocab
 from calibre_plugins.kindle_vocab_anki.i18n import N_, _, language_label
 from calibre_plugins.kindle_vocab_anki.config import (
-    LLM_PROVIDERS, PROVIDERS, make_ankiweb, make_cache, make_pronunciations, make_translator, prefs,
+    AUDIO_PROVIDERS, LLM_PROVIDERS, PROVIDERS, make_ankiweb, make_cache, make_pronunciations, make_translator, prefs,
 )
 
 CONFIRMATION_THRESHOLD = 200
@@ -260,32 +260,33 @@ class TaskWorker(QThread):
         result, error = None, ''
         try:
             result = self.task(self.step.emit)
-        except (phone.PhoneError, ankiweb.AnkiWebError, OSError) as exception:
+        except (phone.PhoneError, ankiweb.AnkiWebError, audio.SpeechError, OSError) as exception:
             error = str(exception)
         except Exception as exception:
             error = _('Erreur inattendue : {error}').format(error=exception)
         self.done.emit(result, error)
 
 
-def write_package(path, deck, notes, reverse, audio, on_step):
-    if not audio:
+def write_package(path, deck, notes, reverse, audio_provider, on_step):
+    if not audio_provider:
         apkg.write_apkg(path, deck, [replace(note, lang='', audio='') for note in notes], reverse)
         return False
-    pronunciations = make_pronunciations()
+    pronunciations = make_pronunciations(audio_provider)
     files = pronunciations.fetch_all(
         ((note.word, note.lang) for note in notes if not note.passage),
-        lambda done, total: on_step(_('Prononciations Wiktionary : {done}/{total}…').format(done=done, total=total)),
+        lambda done, total: on_step(_('Prononciations {source} : {done}/{total}…').format(
+            source=pronunciations.label, done=done, total=total)),
     )
     notes = [replace(note, audio=files.get((note.word, note.lang), '')) for note in notes]
     apkg.write_apkg(path, deck, notes, reverse, media_dir=pronunciations.directory)
     return any(note.audio for note in notes)
 
 
-def with_temporary_package(deck, notes, reverse, audio, on_step, use):
+def with_temporary_package(deck, notes, reverse, audio_provider, on_step, use):
     handle, path = tempfile.mkstemp(suffix='.apkg')
     os.close(handle)
     try:
-        has_media = write_package(path, deck, notes, reverse, audio, on_step)
+        has_media = write_package(path, deck, notes, reverse, audio_provider, on_step)
         return use(path, has_media)
     finally:
         os.remove(path)
@@ -337,9 +338,9 @@ class DeckChooser(QGroupBox):
 class SendDialog(QDialog):
     title = ''
 
-    def __init__(self, parent, notes, skipped, reverse_allowed, audio, destination, existing_label):
+    def __init__(self, parent, notes, skipped, reverse_allowed, audio_provider, destination, existing_label):
         super().__init__(parent)
-        self.notes, self.worker, self.reverse_allowed, self.audio = notes, None, reverse_allowed, audio
+        self.notes, self.worker, self.reverse_allowed, self.audio_provider = notes, None, reverse_allowed, audio_provider
         self.setWindowTitle(_(self.title))
         self.setMinimumWidth(580)
 
@@ -413,8 +414,8 @@ class SendDialog(QDialog):
 class PhoneDialog(SendDialog):
     title = N_('Envoyer au téléphone')
 
-    def __init__(self, parent, notes, skipped, reverse_allowed=True, audio=False):
-        super().__init__(parent, notes, skipped, reverse_allowed, audio, N_('AnkiDroid, par le câble USB'),
+    def __init__(self, parent, notes, skipped, reverse_allowed=True, audio_provider=''):
+        super().__init__(parent, notes, skipped, reverse_allowed, audio_provider, N_('AnkiDroid, par le câble USB'),
                          N_('Ajouter à un deck existant du téléphone :'))
         self.connected = False
         self.phone_status = QLabel('')
@@ -470,7 +471,7 @@ class PhoneDialog(SendDialog):
         self.remember(deck)
         self.run(
             lambda on_step: with_temporary_package(
-                deck, self.notes, reverse, self.audio, on_step,
+                deck, self.notes, reverse, self.audio_provider, on_step,
                 lambda path, _has_media: phone.connect().send_package(path, on_step)),
             lambda outcome: self.on_sent(deck, outcome),
             N_('Préparation du paquet…'),
@@ -487,8 +488,8 @@ class PhoneDialog(SendDialog):
 class AnkiWebDialog(SendDialog):
     title = N_('Envoyer vers AnkiWeb')
 
-    def __init__(self, parent, notes, skipped, reverse_allowed=True, audio=False):
-        super().__init__(parent, notes, skipped, reverse_allowed, audio, N_('votre compte AnkiWeb, directement depuis cet ordinateur'),
+    def __init__(self, parent, notes, skipped, reverse_allowed=True, audio_provider=''):
+        super().__init__(parent, notes, skipped, reverse_allowed, audio_provider, N_('votre compte AnkiWeb, directement depuis cet ordinateur'),
                          N_('Ajouter à un deck existant du compte :'))
         self.client = make_ankiweb()
 
@@ -586,7 +587,7 @@ class AnkiWebDialog(SendDialog):
         self.remember(deck)
         self.run(
             lambda on_step: with_temporary_package(
-                deck, self.notes, reverse, self.audio, on_step,
+                deck, self.notes, reverse, self.audio_provider, on_step,
                 lambda path, has_media: self.client.export(account, path, on_step, has_media, replace, deck)),
             lambda result: self.on_sent(deck, result),
             N_('Préparation du paquet…'),
@@ -622,8 +623,17 @@ class ExportBar(QWidget):
         self.audio = QCheckBox(_('Prononciation'))
         self.audio.setChecked(prefs['audio'] and audio_allowed)
         self.audio.setVisible(audio_allowed)
-        self.audio.setToolTip(_('Paquet .apkg, téléphone et AnkiWeb : enregistrement de Wiktionary quand il existe, '
-                                'sinon voix de synthèse de l\'appareil qui affiche la carte.'))
+        self.audio.setToolTip(_('Paquet .apkg, téléphone et AnkiWeb : son de la source choisie quand elle en fournit '
+                                'un, sinon voix de synthèse de l\'appareil qui affiche la carte.'))
+        self.audio_provider = QComboBox()
+        for key, label in AUDIO_PROVIDERS:
+            self.audio_provider.addItem(_(label), key)
+        self.audio_provider.setCurrentIndex(max(self.audio_provider.findData(prefs['audio_provider']), 0))
+        self.audio_provider.setVisible(audio_allowed)
+        self.audio_provider.setToolTip(_('Wiktionnaire : enregistrements de voix humaines, quand il en existe. Ollama : '
+                                         'voix du modèle audio choisi dans les préférences.'))
+        self.audio.toggled.connect(self.audio_provider.setEnabled)
+        self.audio_provider.setEnabled(self.audio.isChecked())
         self.format.currentIndexChanged.connect(self.on_format_changed)
         self.on_format_changed()
         export = QPushButton(_('Exporter…'))
@@ -638,7 +648,7 @@ class ExportBar(QWidget):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         widgets = ((QLabel(_('Exporter dans un fichier : deck')), 0), (self.deck, 1), (self.format, 0), (self.reverse, 0),
-                   (self.audio, 0), (export, 0), (send, 0), (send_ankiweb, 0))
+                   (self.audio, 0), (self.audio_provider, 0), (export, 0), (send, 0), (send_ankiweb, 0))
         for widget, stretch in widgets:
             layout.addWidget(widget, stretch)
 
@@ -669,8 +679,8 @@ class ExportBar(QWidget):
         progress.setCancelButton(None)
         progress.setWindowModality(Qt.WindowModality.WindowModal)
         progress.setMinimumDuration(0)
-        reverse, audio = self.reverse.isChecked(), self.audio.isChecked()
-        self.worker = TaskWorker(lambda on_step: write_package(path, deck, notes, reverse, audio, on_step))
+        reverse, audio_provider = self.reverse.isChecked(), self.chosen_audio_provider()
+        self.worker = TaskWorker(lambda on_step: write_package(path, deck, notes, reverse, audio_provider, on_step))
         self.worker.step.connect(progress.setLabelText)
         self.worker.done.connect(lambda _result, error: self.on_package_written(progress, error, path, deck, len(notes), skipped))
         self.worker.start()
@@ -693,17 +703,23 @@ class ExportBar(QWidget):
     def remember_options(self):
         if self.reverse_allowed:
             prefs['reverse'] = self.reverse.isChecked()
+        self.remember_audio()
+
+    def remember_audio(self):
         if self.audio_allowed:
             prefs['audio'] = self.audio.isChecked()
+            prefs['audio_provider'] = self.audio_provider.currentData()
+
+    def chosen_audio_provider(self):
+        return self.audio_provider.currentData() if self.audio.isChecked() else ''
 
     def open_send_dialog(self, dialog_class):
         notes, skipped = self.collect_notes()
         if not notes:
             error_dialog(self, _(dialog_class.title), _('Rien à envoyer : cochez au moins une ligne exportable.'), show=True)
             return
-        if self.audio_allowed:
-            prefs['audio'] = self.audio.isChecked()
-        dialog_class(self, notes, skipped, self.reverse_allowed, self.audio.isChecked()).exec()
+        self.remember_audio()
+        dialog_class(self, notes, skipped, self.reverse_allowed, self.chosen_audio_provider()).exec()
 
 class TranslateWorker(QThread):
     progress = pyqtSignal(int, int)

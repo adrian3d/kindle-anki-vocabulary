@@ -22,6 +22,10 @@ LANGUAGE_CHOICES = (
 )
 
 LLM_PROVIDERS = tuple(provider for provider in PROVIDERS if provider[0] in ('claude', 'ollama'))
+AUDIO_PROVIDERS = (
+    ('wiktionary', N_('Wiktionnaire')),
+    ('ollama', N_('Ollama (local)')),
+)
 
 prefs = JSONConfig('plugins/kindle_vocab_anki')
 prefs.defaults['target_lang'] = 'fr'
@@ -30,6 +34,7 @@ prefs.defaults['extract_provider'] = 'claude'
 prefs.defaults['deck_name'] = 'Kindle vocabulary'
 prefs.defaults['reverse'] = True
 prefs.defaults['audio'] = True
+prefs.defaults['audio_provider'] = 'wiktionary'
 prefs.defaults['wikimedia_contact'] = ''
 prefs.defaults['export_format'] = 'apkg'
 prefs.defaults['ankiweb_user'] = ''
@@ -40,6 +45,7 @@ prefs.defaults['claude_model'] = translators.DEFAULT_CLAUDE_MODEL
 prefs.defaults['deepl_api_key'] = ''
 prefs.defaults['ollama_url'] = translators.OLLAMA_URL
 prefs.defaults['ollama_model'] = ''
+prefs.defaults['ollama_audio_model'] = ''
 prefs.defaults['vocab_db'] = ''
 prefs.defaults['clippings'] = ''
 prefs.defaults['language'] = 'auto'
@@ -64,10 +70,13 @@ def make_cache():
     return TranslationCache(os.path.join(data_dir(), 'translations.sqlite3'))
 
 
-def make_pronunciations():
-    from calibre_plugins.kindle_vocab_anki.audio import Pronunciations
+def make_pronunciations(provider):
+    from calibre_plugins.kindle_vocab_anki.audio import OllamaSpeech, Pronunciations
 
-    return Pronunciations(os.path.join(data_dir(), 'audio'), make_cache(), contact=prefs['wikimedia_contact'].strip())
+    directory = os.path.join(data_dir(), 'audio')
+    if provider == 'ollama':
+        return OllamaSpeech(directory, prefs['ollama_audio_model'].strip(), prefs['ollama_url'].strip())
+    return Pronunciations(directory, make_cache(), contact=prefs['wikimedia_contact'].strip())
 
 
 def make_ankiweb():
@@ -113,9 +122,8 @@ class ConfigWidget(QWidget):
         self.claude_model = QLineEdit(prefs['claude_model'])
         self.deepl_api_key = self._secret(prefs['deepl_api_key'])
         self.ollama_url = QLineEdit(prefs['ollama_url'])
-        self.ollama_model = QComboBox()
-        self.ollama_model.setEditable(True)
-        self.ollama_model.setCurrentText(prefs['ollama_model'])
+        self.ollama_model = self._model_choice(prefs['ollama_model'])
+        self.ollama_audio_model = self._model_choice(prefs['ollama_audio_model'])
         self.ollama_status = QLabel('')
         self.wikimedia_contact = QLineEdit(prefs['wikimedia_contact'])
         self.wikimedia_contact.setPlaceholderText(_('Adresse e-mail ou page web'))
@@ -135,7 +143,11 @@ class ConfigWidget(QWidget):
         layout.addRow(_('Modèle Claude'), self.claude_model)
         layout.addRow(_('Clé d\'API DeepL'), self.deepl_api_key)
         layout.addRow(_('Adresse d\'Ollama'), self.ollama_url)
-        layout.addRow(_('Modèle Ollama'), ollama_row)
+        layout.addRow(_('Modèle Ollama (texte)'), ollama_row)
+        layout.addRow(_('Modèle Ollama (audio)'), self.ollama_audio_model)
+        audio_model_help = QLabel(_('Pour les prononciations avec Ollama : un modèle de synthèse vocale, comme phonon.'))
+        audio_model_help.setWordWrap(True)
+        layout.addRow('', audio_model_help)
         layout.addRow('', self.ollama_status)
         layout.addRow(_('Contact pour Wikimedia'), self.wikimedia_contact)
         contact_help = QLabel(_('Les prononciations viennent de Wikimedia, qui refuse souvent les téléchargements des '
@@ -145,13 +157,19 @@ class ConfigWidget(QWidget):
         layout.addRow(QLabel(_('Les clés sont enregistrées en clair dans le dossier de configuration de calibre.')))
 
     @staticmethod
+    def _model_choice(value):
+        field = QComboBox()
+        field.setEditable(True)
+        field.setCurrentText(value)
+        return field
+
+    @staticmethod
     def _secret(value):
         field = QLineEdit(value)
         field.setEchoMode(QLineEdit.EchoMode.Password)
         return field
 
     def refresh_ollama_models(self):
-        current = self.ollama_model.currentText()
         self.ollama_status.setText(_('Recherche des modèles…'))
         self.ollama_status.repaint()
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
@@ -162,9 +180,13 @@ class ConfigWidget(QWidget):
             return
         finally:
             QApplication.restoreOverrideCursor()
-        self.ollama_model.clear()
-        self.ollama_model.addItems(models)
-        self.ollama_model.setCurrentText(current or (models[0] if models else ''))
+        for field in (self.ollama_model, self.ollama_audio_model):
+            current = field.currentText()
+            field.clear()
+            field.addItems(models)
+            field.setCurrentText(current)
+        if not self.ollama_model.currentText() and models:
+            self.ollama_model.setCurrentText(models[0])
         self.ollama_status.setText(_('{count} modèle(s) installé(s)').format(count=len(models)))
 
     def save_settings(self):
@@ -173,6 +195,7 @@ class ConfigWidget(QWidget):
         prefs['deepl_api_key'] = self.deepl_api_key.text().strip()
         prefs['ollama_url'] = self.ollama_url.text().strip() or translators.OLLAMA_URL
         prefs['ollama_model'] = self.ollama_model.currentText().strip()
+        prefs['ollama_audio_model'] = self.ollama_audio_model.currentText().strip()
         prefs['wikimedia_contact'] = self.wikimedia_contact.text().strip()
         prefs['language'] = self.language.currentData()
         apply_language()

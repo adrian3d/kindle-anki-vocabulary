@@ -1,4 +1,7 @@
 import urllib.parse
+import wave
+
+import pytest
 
 import audio
 from cache import TranslationCache
@@ -81,3 +84,28 @@ def test_it_only_looks_up_plain_words_and_reports_progress(fake_server, tmp_path
     assert list(result) == [('give up', 'en')]
     assert progress == [(1, 1)]
     assert len(fake_server.requests) == 2
+
+
+def test_ollama_speaks_the_word_with_the_audio_model_and_keeps_the_file(fake_server, tmp_path):
+    fake_server.queue(200, b'\x01\x00\x02\x00')
+    speech = audio.OllamaSpeech(tmp_path / 'audio', 'phonon', fake_server.url)
+
+    filename = speech.fetch('stench', 'en')
+
+    assert filename.startswith('kindle-en-tts-') and filename.endswith('.wav')
+    with wave.open(str(tmp_path / 'audio' / filename)) as recording:
+        assert (recording.getnchannels(), recording.getsampwidth(), recording.getframerate()) == (1, 2, 24000)
+        assert recording.readframes(2) == b'\x01\x00\x02\x00'
+    assert fake_server.requests[0]['path'] == '/v1/audio/speech'
+    assert fake_server.requests[0]['body'] == {'model': 'phonon', 'input': 'stench', 'response_format': 'pcm'}
+    assert speech.fetch('stench', 'en') == filename
+    assert len(fake_server.requests) == 1
+
+
+def test_ollama_reports_a_missing_model_instead_of_leaving_cards_silent(fake_server, tmp_path):
+    fake_server.queue(404, {'error': 'model "phonon" not found'})
+
+    with pytest.raises(audio.SpeechError, match='aucun modèle audio'):
+        audio.OllamaSpeech(tmp_path / 'audio', '', fake_server.url).fetch('stench', 'en')
+    with pytest.raises(audio.SpeechError, match='HTTP 404 .*not found'):
+        audio.OllamaSpeech(tmp_path / 'audio', 'phonon', fake_server.url).fetch_all([('stench', 'en')])
