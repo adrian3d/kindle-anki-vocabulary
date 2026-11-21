@@ -75,12 +75,13 @@ def test_it_drops_invalid_duplicate_and_excess_cards(tmp_path):
         card(0, 'grammar', 'x', 'y'),
         card(0, 'vocabulary', '', 'vide'),
         card(9, 'vocabulary', 'ghost', 'fantôme'),
-        *[card(0, 'vocabulary', f'word{n}', 'mot', excerpt='rotting') for n in range(9)],
+        *[card(0, 'vocabulary', word, 'mot') for word in ['wafting', 'rotting', 'damp', 'cellar', 'keep', 'old']],
     ]}])
+    passage = Passage('free of that rotting stench wafting from the damp cellar of the old keep')
 
-    cards = flashcards.extract_flashcards(llm, [Passage('free of that rotting stench')], 'fr', 'French', TranslationCache(tmp_path / 'c.sqlite3'))
+    cards = flashcards.extract_flashcards(llm, [passage], 'fr', 'French', TranslationCache(tmp_path / 'c.sqlite3'))
 
-    assert [c.front for c in cards] == ['Stench', 'word0', 'word1', 'word2']
+    assert [c.front for c in cards] == ['Stench', 'wafting', 'rotting', 'damp']
 
 
 def test_it_drops_cards_whose_excerpt_is_not_in_the_passage(tmp_path):
@@ -148,3 +149,64 @@ def test_claude_and_ollama_serve_the_extraction_schema(fake_server, tmp_path):
     assert claude[0].front == 'stench'
     assert fake_server.requests[0]['body']['output_config'] == {'effort': 'medium', 'format': {'type': 'json_schema', 'schema': flashcards.SCHEMA}}
     assert fake_server.requests[1]['body']['format'] == flashcards.SCHEMA
+
+
+def test_it_drops_translated_fronts_but_keeps_reshaped_and_irregular_ones(tmp_path):
+    llm = FakeLlm([{'cards': [
+        card(0, 'expression', 'fermer la porte', 'fermer la porte derrière soi', excerpt='closing the door behind him'),
+        card(0, 'expression', 'plier et déplier les plis', 'plier et déplier', excerpt='pleating and unpleating the folds'),
+        card(0, 'expression', 'close the door behind somebody', 'fermer la porte derrière soi', excerpt='closing the door behind him'),
+        card(0, 'vocabulary', 'pleat', 'plisser', excerpt='pleating'),
+        card(0, 'vocabulary', 'bring', 'apporter', excerpt='brought'),
+    ]}])
+    passage = Passage('She brought tea, pleating and unpleating the folds of her kefta, closing the door behind him.')
+
+    cards = flashcards.extract_flashcards(llm, [passage], 'fr', 'French', TranslationCache(tmp_path / 'c.sqlite3'))
+
+    assert [c.front for c in cards] == ['close the door behind somebody', 'pleat', 'bring']
+
+
+def test_it_drops_long_fronts_and_cut_off_backs_and_lowers_capitals(tmp_path):
+    passage = Passage("LESS THAN A WEEK LATER, he might have been threatening to carve me up. I've kept my end of the "
+                      "bargain. She's still unharmed. But perhaps that isn't")
+    llm = FakeLlm([{'cards': [
+        card(0, 'expression', "I've kept my end of the bargain. She's still unharmed. But perhaps that isn't", 'promesse tenue'),
+        card(0, 'expression', 'carve somebody up', 'menacer de me...', excerpt='carve me up'),
+        card(0, 'expression', 'LESS THAN A WEEK LATER', "moins d'une semaine plus tard"),
+        card(0, 'expression', "keep one's end of the bargain", 'tenir parole', excerpt="kept my end of the bargain"),
+    ]}])
+
+    cards = flashcards.extract_flashcards(llm, [passage], 'fr', 'French', TranslationCache(tmp_path / 'c.sqlite3'))
+
+    assert [(c.front, c.excerpt) for c in cards] == [
+        ('less than a week later', 'LESS THAN A WEEK LATER'),
+        ("keep one's end of the bargain", 'kept my end of the bargain'),
+    ]
+
+
+def test_it_drops_untranslated_cards_and_translated_single_words(tmp_path):
+    llm = FakeLlm([{'cards': [
+        card(0, 'vocabulary', 'ramener', 'ramener', excerpt='hauling me back'),
+        card(0, 'vocabulary', 'silhouette', 'contour, silhouette'),
+        card(0, 'vocabulary', 'fight (verb)', 'se battre', excerpt='fought'),
+    ]}])
+    passage = Passage('Ivan was hauling me back while they fought, a silhouette against the hatch.')
+
+    cards = flashcards.extract_flashcards(llm, [passage], 'fr', 'French', TranslationCache(tmp_path / 'c.sqlite3'))
+
+    assert [c.front for c in cards] == ['fight']
+
+
+def test_it_keeps_one_card_per_excerpt_even_across_passages(tmp_path):
+    llm = FakeLlm([{'cards': [
+        card(0, 'expression', "keep one's end of the bargain", 'tenir parole', excerpt='kept my end of the bargain'),
+        card(0, 'expression', 'haul somebody back', 'ramener de force', excerpt='hauling me back'),
+        card(0, 'vocabulary', 'haul back', 'ramener', excerpt='hauling me back'),
+        card(1, 'expression', "keep one's end", 'respecter', excerpt='kept my end'),
+        card(1, 'vocabulary', 'bargain', 'marché'),
+    ]}])
+    passages = [Passage("I've kept my end of the bargain, Ivan said, hauling me back."), Passage("I've kept my end. A bargain")]
+
+    cards = flashcards.extract_flashcards(llm, passages, 'fr', 'French', TranslationCache(tmp_path / 'c.sqlite3'))
+
+    assert [c.front for c in cards] == ["keep one's end of the bargain", 'haul somebody back']
