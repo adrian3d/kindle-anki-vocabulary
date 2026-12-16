@@ -1,5 +1,41 @@
 # Changelog
 
+## v1.2.0 — 2026-12-16
+
+### Nouveautés
+
+- **Source des prononciations au choix** : à côté de la case « Prononciation », un menu choisit d'où vient le son :
+  Wiktionnaire, comme avant, ou Ollama, qui fait parler un modèle de synthèse vocale comme phonon. Les préférences
+  distinguent le modèle Ollama du texte, qui sert à la traduction et aux flashcards, de celui de l'audio. Une panne
+  d'Ollama ou un modèle audio manquant arrête l'export avec un message, plutôt que de laisser les cartes muettes.
+- **Page du projet en anglais** : le README est en anglais, et sa version française est dans README.fr.md.
+
+### Améliorations
+
+- **Flashcards plus utiles** : le modèle doit proposer un recto court et réutilisable (sujet remplacé, tournure
+  complète, jamais une phrase entière), un verso naturel et une note qui aide à employer le mot, et écarter les noms
+  propres et les fragments coupés. Le plugin rejette en plus les rectos traduits ou trop longs, les versos coupés par
+  « ... », les cartes non traduites et plusieurs cartes pour un même extrait ; il retire des rectos les majuscules de
+  début de chapitre et les étiquettes comme « (verb) ».
+- **Cartes citation signalées** : dans l'onglet Surlignages, la barre d'export est placée dans un cadre qui dit
+  qu'elle envoie les passages cochés en cartes citation. Leur verso ne répète plus le titre du livre.
+- **Titres de livres nettoyés** : les livres venus d'un site de téléchargement perdent les soulignés, les noms de
+  sites et l'auteur répété de leur titre, y compris sur les flashcards déjà en cache.
+
+### Développement
+
+- Le code du plugin est réorganisé : l'interface est découpée en un module par écran, et les sources de traduction,
+  de modèles de langue et de prononciation se déclarent dans un catalogue. Le comportement, les caches et les cartes
+  produites ne changent pas.
+- Tout le plugin, interface comprise, est testé hors de calibre.
+
+### À savoir
+
+- Le prompt d'extraction a changé : les passages déjà analysés sont renvoyés au modèle à leur prochaine extraction,
+  ce qui a un coût avec Claude.
+- Les modèles de synthèse vocale d'Ollama demandent Ollama 0.40.11 ou plus récent, et ne tournent pour l'instant que
+  sur les Mac Apple Silicon.
+
 ## v1.1.0 — 2026-11-20
 
 ### Nouveautés
