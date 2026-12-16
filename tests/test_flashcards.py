@@ -1,9 +1,9 @@
 import json
 from dataclasses import dataclass
 
-import flashcards
-from cache import TranslationCache
-from translators import ClaudeTranslator, OllamaTranslator
+from calibre_plugins.kindle_vocab_anki import flashcards
+from calibre_plugins.kindle_vocab_anki.cache import TranslationCache
+from calibre_plugins.kindle_vocab_anki.translators import ClaudeTranslator, OllamaTranslator
 
 
 @dataclass
@@ -220,3 +220,21 @@ def test_cached_cards_take_the_current_book_title(tmp_path):
     cards = flashcards.extract_flashcards(FakeLlm([]), PASSAGES[:1], 'fr', 'French', cache)
 
     assert cards[0].book == 'Siege and Storm'
+
+
+def test_it_asks_nothing_when_cancelled_before_the_first_batch(tmp_path):
+    llm, progress = FakeLlm([]), []
+
+    cards = flashcards.extract_flashcards(llm, PASSAGES, 'fr', 'French', TranslationCache(tmp_path / 'c.sqlite3'),
+                                          lambda done, total: progress.append((done, total)), should_cancel=lambda: True)
+
+    assert cards == [] and llm.calls == [] and progress == [(0, 3)]
+
+
+def test_it_keeps_a_front_made_of_short_words_only(tmp_path):
+    llm = FakeLlm([{'cards': [card(0, 'expression', 'go on', 'continuer', excerpt='went on')]}])
+
+    cards = flashcards.extract_flashcards(llm, [Passage('She went on as if nothing had happened.')], 'fr', 'French',
+                                          TranslationCache(tmp_path / 'c.sqlite3'))
+
+    assert [(c.front, c.excerpt) for c in cards] == [('go on', 'went on')]

@@ -3,8 +3,8 @@ import wave
 
 import pytest
 
-import audio
-from cache import TranslationCache
+from calibre_plugins.kindle_vocab_anki import audio
+from calibre_plugins.kindle_vocab_anki.cache import TranslationCache
 
 
 def api_answer(server, *names):
@@ -109,3 +109,16 @@ def test_ollama_reports_a_missing_model_instead_of_leaving_cards_silent(fake_ser
         audio.OllamaSpeech(tmp_path / 'audio', '', fake_server.url).fetch('stench', 'en')
     with pytest.raises(audio.SpeechError, match='HTTP 404 .*not found'):
         audio.OllamaSpeech(tmp_path / 'audio', 'phonon', fake_server.url).fetch_all([('stench', 'en')])
+
+
+def test_ollama_reports_an_unreachable_server(tmp_path):
+    with pytest.raises(audio.SpeechError, match='Ollama : connexion impossible à http://127.0.0.1:9/v1/audio/speech'):
+        audio.OllamaSpeech(tmp_path / 'audio', 'phonon', 'http://127.0.0.1:9').fetch('stench', 'en')
+    assert not (tmp_path / 'audio').exists()
+
+
+def test_it_skips_words_wikimedia_has_no_file_for_and_oversized_recordings(fake_server, tmp_path):
+    fake_server.queue(200, api_answer(fake_server, ('En-us-stench.ogg', audio.MAX_BYTES + 1), ('En-us-stench.png', 10)))
+
+    assert make(fake_server, tmp_path).fetch('stench', 'en') == ''
+    assert len(fake_server.requests) == 1

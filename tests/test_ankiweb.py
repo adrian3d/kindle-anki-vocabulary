@@ -9,9 +9,9 @@ import pytest
 
 pytest.importorskip('anki')
 
-import ankiweb
-import apkg
-from ankiweb import AnkiWeb, AnkiWebError
+from calibre_plugins.kindle_vocab_anki import ankiweb
+from calibre_plugins.kindle_vocab_anki import apkg
+from calibre_plugins.kindle_vocab_anki.ankiweb import AnkiWeb, AnkiWebError
 
 HELPER = (Path(__file__).resolve().parent.parent / 'plugin' / 'ankiweb_helper.py').read_text(encoding='utf-8')
 

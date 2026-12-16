@@ -1,7 +1,7 @@
 from datetime import date
 
-import vocab
-from vocab import Filters
+from calibre_plugins.kindle_vocab_anki import vocab
+from calibre_plugins.kindle_vocab_anki.vocab import Filters
 
 
 def test_it_lists_languages_and_books(vocab_db):

@@ -4,9 +4,9 @@ from pathlib import Path
 
 import pytest
 
-import clippings
-import i18n
-import phone
+from calibre_plugins.kindle_vocab_anki import clippings
+from calibre_plugins.kindle_vocab_anki import i18n
+from calibre_plugins.kindle_vocab_anki import phone
 from test_phone import FakeAdb
 
 PLUGIN = Path(__file__).resolve().parent.parent / 'plugin'

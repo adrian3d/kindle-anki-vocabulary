@@ -1,14 +1,35 @@
+import importlib.util
 import json
+import os
 import sqlite3
 import sys
 import threading
+import types
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'plugin'))
+TESTS = Path(__file__).resolve().parent
+PLUGIN = TESTS.parent / 'plugin'
+PLUGIN_NAME = 'calibre_plugins.kindle_vocab_anki'
+
+# Imposé même si la session en définit un autre : sans cela, les tests ouvriraient de vraies fenêtres.
+os.environ['QT_QPA_PLATFORM'] = 'offscreen'
+sys.path.insert(0, str(TESTS / 'stubs'))
+
+
+def load_plugin():
+    # calibre charge le plugin depuis son zip sous ce nom : les tests l'importent de la même façon, depuis le dossier.
+    sys.modules['calibre_plugins'] = types.ModuleType('calibre_plugins')
+    sys.modules['calibre_plugins'].__path__ = []
+    spec = importlib.util.spec_from_file_location(PLUGIN_NAME, PLUGIN / '__init__.py', submodule_search_locations=[str(PLUGIN)])
+    sys.modules[PLUGIN_NAME] = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(sys.modules[PLUGIN_NAME])
+
+
+load_plugin()
 
 
 def millis(year, month, day, hour=12):
@@ -88,3 +109,27 @@ def fake_server():
     server = FakeServer()
     yield server
     server.close()
+
+
+@pytest.fixture(scope='session')
+def qapp():
+    from qt.core import QApplication
+
+    return QApplication.instance() or QApplication(['kindle-vocab-anki-tests'])
+
+
+@pytest.fixture
+def desk():
+    from calibre.gui2 import desk
+
+    desk.reset()
+    return desk
+
+
+@pytest.fixture
+def bench(tmp_path, monkeypatch, qapp, desk):
+    from workbench import Workbench
+
+    bench = Workbench(tmp_path / 'calibre', desk, monkeypatch)
+    yield bench
+    bench.close()

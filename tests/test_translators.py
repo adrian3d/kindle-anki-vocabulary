@@ -3,9 +3,9 @@ import sqlite3
 
 import pytest
 
-import translators
-from cache import TranslationCache
-from translators import (
+from calibre_plugins.kindle_vocab_anki import translators
+from calibre_plugins.kindle_vocab_anki.cache import TranslationCache
+from calibre_plugins.kindle_vocab_anki.translators import (
     ClaudeTranslator,
     DeepLTranslator,
     Item,
@@ -225,3 +225,66 @@ def test_translate_all_keeps_one_translation_per_sentence_and_stops_on_cancel(tm
 
     assert result == {'en:stench': 'STENCH'}
     assert translator.calls == [['en:stench']]
+
+
+def test_it_reports_unreadable_answers_and_errors_written_in_plain_text(fake_server):
+    translator = DeepLTranslator('key', fake_server.url)
+
+    fake_server.queue(200, b'<html>proxy</html>')
+    with pytest.raises(TranslationError, match='DeepL : réponse illisible'):
+        translator.translate(ITEMS[:1], 'en', 'fr')
+
+    fake_server.queue(403, b'Forbidden by the proxy')
+    with pytest.raises(TranslationError, match='DeepL : HTTP 403 — Forbidden by the proxy'):
+        translator.translate(ITEMS[:1], 'en', 'fr')
+
+    fake_server.queue(400, {'message': 'Value for target_lang not supported.'})
+    with pytest.raises(TranslationError, match='HTTP 400 — Value for target_lang not supported.'):
+        translator.translate(ITEMS[:1], 'en', 'fr')
+
+    with pytest.raises(TranslationError, match='DeepL : clé'):
+        DeepLTranslator('').translate(ITEMS, 'en', 'fr')
+
+
+def test_it_gives_up_after_three_overloaded_answers(fake_server):
+    for _attempt in range(3):
+        fake_server.queue(529, {'error': {'message': 'overloaded'}})
+
+    with pytest.raises(TranslationError, match='Claude : HTTP 529 — overloaded'):
+        ClaudeTranslator('sk-test', base_url=fake_server.url).translate(ITEMS, 'en', 'fr')
+    assert len(fake_server.requests) == 3
+
+
+def test_claude_reports_a_truncated_or_malformed_answer(fake_server):
+    translator = ClaudeTranslator('sk-test', base_url=fake_server.url)
+
+    fake_server.queue(200, {'stop_reason': 'max_tokens', 'content': []})
+    with pytest.raises(TranslationError, match='tronquée'):
+        translator.translate(ITEMS, 'en', 'fr')
+
+    for content in ([{'type': 'text', 'text': '[1, 2]'}], []):
+        fake_server.queue(200, {'stop_reason': 'end_turn', 'content': content})
+        with pytest.raises(TranslationError, match='Claude : réponse JSON inattendue'):
+            translator.translate(ITEMS, 'en', 'fr')
+
+
+def test_wiktionary_reports_a_failed_download_and_leaves_no_partial_file(tmp_path, fake_server):
+    fake_server.queue(500, b'oops')
+
+    with pytest.raises(TranslationError, match=r'Wiktionnaire : téléchargement impossible \(HTTP 500\)'):
+        WiktionaryTranslator(tmp_path, fake_server.url).translate(ITEMS, 'en', 'fr')
+    with pytest.raises(TranslationError, match=r'Wiktionnaire : téléchargement impossible \(<urlopen error'):
+        WiktionaryTranslator(tmp_path, 'http://127.0.0.1:9').translate(ITEMS, 'en', 'fr')
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_translate_all_serves_everything_from_the_cache_without_calling_the_source(tmp_path):
+    cache = TranslationCache(tmp_path / 'cache.sqlite3')
+    for item in ITEMS:
+        cache.put('fake', 'en', 'fr', item.stem, item.usage, item.stem.title())
+    translator, progress = CountingTranslator(), []
+
+    result = translate_all(translator, ITEMS, 'en', 'fr', cache, lambda done, total: progress.append((done, total)))
+
+    assert result == {'en:stench': 'Stench', 'en:billowing': 'Billow'}
+    assert translator.calls == [] and progress == [(2, 2)]

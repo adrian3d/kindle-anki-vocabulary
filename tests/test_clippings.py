@@ -1,6 +1,6 @@
 from datetime import date
 
-import clippings
+from calibre_plugins.kindle_vocab_anki import clippings
 
 SAMPLE = (
     '﻿Mamu (Alces)\r\n'
@@ -74,3 +74,34 @@ def test_it_cleans_the_file_name_of_downloaded_books():
     assert [p.book for p in clippings.parse(content)] == [
         'Siege and Storm (Leigh Bardugo)', 'The Lord of the Rings (Vol. 2) (J. R. R. Tolkien)',
     ]
+
+
+def entry(meta, text='Texte'):
+    return f'Livre\r\n- Your Highlight {meta}\r\n\r\n{text}\r\n==========\r\n'
+
+
+def test_it_ignores_the_entries_it_cannot_date_and_keeps_those_it_cannot_place():
+    content = (
+        entry('on Location 12-14 | Added on Monday, Smarch 12, 2022 8:44:07 AM', 'mois inconnu')
+        + entry('on Location 12-14 | Added on Monday, 31 February 2022 08:50:25', 'jour impossible')
+        + entry('on Location 12-14', 'sans date')
+        + 'Livre\r\n- Your Highlight on Location 1 | Added on Monday, 12 December 2022 08:50:25\r\n\r\n\r\n==========\r\n'
+        + 'une ligne seule\r\n==========\r\n'
+        + entry('on Location xii | Added on Monday, 12 December 2022 08:50:25', 'sans emplacement')
+    )
+
+    passages = clippings.parse(content)
+
+    assert [(passage.text, passage.start, passage.end, passage.reference) for passage in passages] == [
+        ('sans emplacement', 0, 0, '12/12/2022'),
+    ]
+
+
+def test_it_reads_midnight_and_noon_of_us_formatted_dates():
+    content = (
+        entry('on Location 1 | Added on Monday, December 12, 2022 12:05:00 AM', 'minuit')
+        + entry('on Location 2 | Added on Monday, December 12, 2022 12:05:00 PM', 'midi')
+        + entry('on Location 3 | Added on Monday, December 12, 2022 11:59:59 pm', 'soir')
+    )
+
+    assert [(passage.text, passage.date.hour) for passage in clippings.parse(content)] == [('minuit', 0), ('midi', 12), ('soir', 23)]

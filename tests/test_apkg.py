@@ -3,8 +3,8 @@ import json
 import sqlite3
 import zipfile
 
-import apkg
-from apkg import Note
+from calibre_plugins.kindle_vocab_anki import apkg
+from calibre_plugins.kindle_vocab_anki.apkg import Note
 
 NOTES = [
     Note('en:stench', 'stench', 'puanteur', 'free of that rotting stench', 'stench', 'Siege & Storm', ('kindle', 'siege-storm')),

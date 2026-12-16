@@ -148,15 +148,16 @@ In calibre's configuration folder, under `plugins/`:
 
 ## Development
 
-The modules that do not depend on calibre (`vocab`, `clippings`, `translators`, `flashcards`, `apkg`, `audio`,
-`phone`, `ankiweb`, `cache`, `i18n`) can be tested outside calibre:
+The whole plugin can be tested outside calibre, interface included:
 
 ```bash
-uv run --no-project --with pytest --with anki pytest tests
+uv run --no-project --with pytest --with anki --with PyQt6 pytest tests
 ```
 
-The AnkiWeb tests start the sync server that ships with the `anki` library; without it, they are skipped. After a
-change, `calibre-customize -b plugin` reinstalls the plugin.
+The tests load the plugin under the name calibre gives it, `calibre_plugins.kindle_vocab_anki`. calibre's API is
+replaced by stand-ins (`tests/stubs`) and the interface runs on a real Qt, without a screen. Without PyQt6, the
+interface tests are skipped; without the `anki` library, so are the AnkiWeb tests, which start its sync server.
+After a change, `calibre-customize -b plugin` reinstalls the plugin.
 
 Interface texts are written in French in the code, wrapped in `_()` (or `N_()` for a constant translated when
 displayed), and their English translation lives in `plugin/i18n.py`. A test fails if a text has no translation, or

@@ -1,10 +1,12 @@
+import os
 import sqlite3
+import subprocess
 from types import SimpleNamespace
 
 import pytest
 
-import phone
-from phone import Phone, PhoneError
+from calibre_plugins.kindle_vocab_anki import phone
+from calibre_plugins.kindle_vocab_anki.phone import Phone, PhoneError
 
 DIALOG = (
     '<hierarchy><node text="Importing" resource-id="com.ichi2.anki:id/alertTitle" class="android.widget.TextView" bounds="[160,972][426,1054]" />'
@@ -117,3 +119,58 @@ def test_it_reads_deck_names_from_both_collection_layouts(tmp_path):
 
     assert phone.read_deck_names(tmp_path / 'recent.anki2') == ['Default', 'english vocabulary', 'Langues::Anglais']
     assert phone.read_deck_names(tmp_path / 'legacy.anki2') == ['Default', 'Langues::Anglais']
+
+
+def test_connect_needs_adb_and_reports_its_failures(monkeypatch):
+    monkeypatch.setattr(phone.shutil, 'which', lambda name: None)
+    with pytest.raises(PhoneError, match='« adb » est introuvable'):
+        phone.connect()
+
+    def offline(command, **kwargs):
+        return SimpleNamespace(returncode=1, stderr='error: device offline\n', stdout='')
+
+    def broken(command, **kwargs):
+        raise OSError('Exec format error')
+
+    def stuck(command, **kwargs):
+        raise subprocess.TimeoutExpired(command, kwargs['timeout'])
+
+    with pytest.raises(PhoneError, match='adb devices a échoué : error: device offline'):
+        phone.connect('adb', offline)
+    with pytest.raises(PhoneError, match='adb devices a échoué : Exec format error'):
+        phone.connect('adb', broken)
+    with pytest.raises(PhoneError, match='adb devices a échoué : .*timed out after 120 seconds'):
+        phone.connect('adb', stuck)
+
+
+def test_it_lists_the_decks_of_the_collection_pulled_off_the_phone():
+    pulled = []
+
+    def run(command, **kwargs):
+        action, *arguments = command[3:]
+        if action == 'pull':
+            pulled.append(arguments)
+        if action == 'pull' and arguments[0] == '/sdcard/AnkiDroid/collection.anki2':
+            collection = sqlite3.connect(arguments[1])
+            collection.execute('CREATE TABLE col (decks text)')
+            collection.execute('INSERT INTO col VALUES (?)', ('{"1": {"name": "Default"}, "2": {"name": "Langues::Anglais"}}',))
+            collection.commit()
+            collection.close()
+        return SimpleNamespace(returncode=0, stderr='', stdout='')
+
+    assert make_phone(run).list_decks() == ['Default', 'Langues::Anglais']
+    assert [remote for remote, local in pulled] == [
+        '/sdcard/Android/data/com.ichi2.anki/files/AnkiDroid/collection.anki2',
+        '/sdcard/AnkiDroid/collection.anki2', '/sdcard/AnkiDroid/collection.anki2-wal',
+    ]
+    assert not os.path.exists(os.path.dirname(pulled[0][1]))
+
+
+def test_it_says_when_ankidroid_or_its_collection_is_missing():
+    def without_ankidroid(command, **kwargs):
+        return SimpleNamespace(returncode=0, stderr='', stdout='')
+
+    with pytest.raises(PhoneError, match='Collection AnkiDroid introuvable'):
+        make_phone(without_ankidroid).list_decks()
+    with pytest.raises(PhoneError, match="AnkiDroid n'est pas installé"):
+        make_phone(without_ankidroid).send_package('/tmp/deck.apkg')

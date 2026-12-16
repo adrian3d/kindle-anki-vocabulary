@@ -4,8 +4,8 @@ import zipfile
 
 import pytest
 
-import ankiweb
-from ankiweb import AnkiWeb, AnkiWebError
+from calibre_plugins.kindle_vocab_anki import ankiweb
+from calibre_plugins.kindle_vocab_anki.ankiweb import AnkiWeb, AnkiWebError
 
 
 def make_wheel(module):
