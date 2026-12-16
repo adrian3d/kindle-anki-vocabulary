@@ -7,7 +7,9 @@ pytest.importorskip('PyQt6.QtWidgets')
 
 from qt.core import QProgressDialog, Qt
 
-from calibre_plugins.kindle_vocab_anki.translators import TranslationError, WiktionaryTranslator
+from calibre_plugins.kindle_vocab_anki.errors import TranslationError
+from calibre_plugins.kindle_vocab_anki.services import Provider, catalog
+from calibre_plugins.kindle_vocab_anki.translators import Translator, WiktionaryTranslator
 from workbench import FakeTranslator, cell, checks, choices, choose, click, row_of, rows, set_checked, write_vocab_db
 
 FRENCH = {'stench': 'puanteur', 'billow': 'onduler'}
@@ -312,3 +314,21 @@ def test_translations_follow_their_word_when_the_table_is_sorted(bench, vocab_db
     click(tab, 'Traduire les mots cochés')
 
     assert rows(tab.table, 'Mot', 'Traduction') == [('banquise', ''), ('billowing', 'onduler'), ('stench', 'puanteur')]
+
+
+def test_a_source_added_to_the_catalog_is_offered_and_translates(bench, vocab_db):
+    class Echo(Translator):
+        cache_id = 'echo'
+
+        def translate(self, items, source, target):
+            return {item.key: item.stem[::-1] for item in items}
+
+    bench.services.translators = catalog(*bench.services.translators.values(), Provider('echo', 'Écho', lambda services: Echo()))
+    tab = bench.vocab_tab(vocab_db)
+
+    choose(tab.provider, 'echo')
+    click(tab, 'Traduire les mots cochés')
+
+    assert choices(tab.provider) == ['Wiktionnaire (hors ligne)', 'DeepL', 'Claude', 'Ollama (local)', 'Écho']
+    assert translations(tab) == {'stench': 'hcnets', 'banquise': '', 'billowing': 'wollib'}
+    assert bench.settings['provider'] == 'echo'

@@ -8,7 +8,7 @@ pytest.importorskip('PyQt6.QtWidgets')
 from qt.core import QApplication, QProgressDialog
 
 from calibre_plugins.kindle_vocab_anki import clippings
-from calibre_plugins.kindle_vocab_anki.translators import TranslationError
+from calibre_plugins.kindle_vocab_anki.errors import TranslationError
 from test_clippings import SAMPLE
 from workbench import FakeLlm, checks, choices, choose, click, rows, set_checked
 

@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from calibre_plugins.kindle_vocab_anki.errors import TranslationError
 from calibre_plugins.kindle_vocab_anki.i18n import N_, _
 from calibre_plugins.kindle_vocab_anki.languages import language_name, localized_name
+from calibre_plugins.kindle_vocab_anki.llm import Llm
 from calibre_plugins.kindle_vocab_anki.webservice import request_json
 
 DEEPL_FREE_URL = 'https://api-free.deepl.com'
@@ -62,7 +63,7 @@ class Translator(ABC):
 
 
 class LlmTranslator(Translator):
-    def __init__(self, llm):
+    def __init__(self, llm: Llm):
         self.llm, self.label, self.cache_id, self.batch_size = llm, llm.label, llm.cache_id, llm.translation_batch_size
 
     def translate(self, items, source, target):
@@ -185,7 +186,7 @@ class WiktionaryTranslator(Translator):
 
 
 class TranslationRun:
-    def __init__(self, translator, cache, target):
+    def __init__(self, translator: Translator, cache, target):
         self.translator, self.cache, self.target = translator, cache, target
         # Reste lisible après une erreur : les langues déjà traduites sont acquises.
         self.translated = {}

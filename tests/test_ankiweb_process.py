@@ -142,3 +142,23 @@ def test_a_new_installation_replaces_the_previous_libraries(tmp_path, fake_serve
 
     assert libraries.is_installed()
     assert sorted(os.listdir(libraries.path)) == sorted(['.release', 'anki', *(name for name, version in ankiweb.PURE_PACKAGES)])
+
+
+def test_it_installs_the_libraries_only_when_they_are_missing(tmp_path):
+    class Libraries:
+        def __init__(self, installed):
+            self.installed, self.installs = installed, []
+
+        def is_installed(self):
+            return self.installed
+
+        def install(self, on_step):
+            self.installs.append(on_step)
+            self.installed = True
+
+    missing, present, steps = Libraries(False), Libraries(True), []
+
+    AnkiWeb(tmp_path, missing, ECHO, [sys.executable]).ensure_libraries(steps.append)
+    AnkiWeb(tmp_path, present, ECHO, [sys.executable]).ensure_libraries(steps.append)
+
+    assert missing.installs == [steps.append] and present.installs == []
