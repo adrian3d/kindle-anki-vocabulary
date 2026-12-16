@@ -5,8 +5,8 @@ import pytest
 pytest.importorskip('PyQt6.QtWidgets')
 
 from calibre_plugins.kindle_vocab_anki import phone
-from calibre_plugins.kindle_vocab_anki.ankiweb import AnkiWebError
-from calibre_plugins.kindle_vocab_anki.apkg import Note
+from calibre_plugins.kindle_vocab_anki.errors import AnkiWebError
+from calibre_plugins.kindle_vocab_anki.notes import Note
 from workbench import FakeAudio, choices, click
 
 NOTES = [

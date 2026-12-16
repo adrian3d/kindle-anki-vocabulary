@@ -4,7 +4,7 @@ import sqlite3
 import zipfile
 
 from calibre_plugins.kindle_vocab_anki import apkg
-from calibre_plugins.kindle_vocab_anki.apkg import Note
+from calibre_plugins.kindle_vocab_anki.notes import Note
 
 NOTES = [
     Note('en:stench', 'stench', 'puanteur', 'free of that rotting stench', 'stench', 'Siege & Storm', ('kindle', 'siege-storm')),
@@ -116,4 +116,3 @@ def test_it_packages_recordings_and_falls_back_on_speech_synthesis(tmp_path):
 def test_it_highlights_whole_words_only():
     assert apkg.highlight_sentence('The art of war; war is art.', 'war') == 'The art of <b>war</b>; war is art.'
     assert apkg.highlight_sentence('Wartime stories', 'war') == 'Wartime stories'
-    assert apkg.make_tag('Siege and Storm (Leigh Bardugo)') == 'siege-and-storm-leigh-bardugo'

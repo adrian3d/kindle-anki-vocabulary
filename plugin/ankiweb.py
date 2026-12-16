@@ -10,11 +10,8 @@ import urllib.error
 import urllib.request
 import zipfile
 
-try:
-    from calibre_plugins.kindle_vocab_anki.i18n import _
-except ImportError:
-    # Hors de calibre, dans les tests, les modules du plugin s'importent sans le préfixe calibre_plugins.
-    from i18n import _
+from calibre_plugins.kindle_vocab_anki.errors import AnkiWebError
+from calibre_plugins.kindle_vocab_anki.i18n import _
 
 PYPI_URL = 'https://pypi.org/pypi'
 ANKI = ('anki', '26.09.4')
@@ -41,10 +38,6 @@ SHA256 = {
 RELEASE = hashlib.sha256(json.dumps(SHA256, sort_keys=True).encode()).hexdigest()[:16]
 
 
-class AnkiWebError(Exception):
-    pass
-
-
 def platform_tag():
     arm = platform.machine().lower() in ('arm64', 'aarch64')
     if sys.platform == 'win32':
@@ -54,20 +47,14 @@ def platform_tag():
     return 'manylinux_2_35_aarch64' if arm else 'manylinux_2_35_x86_64'
 
 
-class AnkiWeb:
-    def __init__(self, data_dir, helper_source, interpreter, pypi_url=PYPI_URL, sha256=None):
-        self.directory = os.path.join(data_dir, 'ankiweb')
-        self.libraries = os.path.join(self.directory, 'libs')
-        self.helper_source, self.interpreter = helper_source, list(interpreter)
+class AnkiLibraries:
+    def __init__(self, path, pypi_url=PYPI_URL, sha256=None):
+        self.path = str(path)
         self.pypi_url, self.sha256 = pypi_url.rstrip('/'), SHA256 if sha256 is None else sha256
 
     @property
-    def collection(self):
-        return os.path.join(self.directory, 'mirror', 'collection.anki2')
-
-    @property
     def marker(self):
-        return os.path.join(self.libraries, '.release')
+        return os.path.join(self.path, '.release')
 
     def is_installed(self):
         try:
@@ -77,7 +64,7 @@ class AnkiWeb:
             return False
 
     def install(self, on_step=lambda message: None):
-        partial = self.libraries + '.partial'
+        partial = self.path + '.partial'
         shutil.rmtree(partial, ignore_errors=True)
         os.makedirs(partial)
         try:
@@ -88,8 +75,8 @@ class AnkiWeb:
                 zipfile.ZipFile(io.BytesIO(self._download(name, version, suffix))).extractall(partial)
             with open(os.path.join(partial, '.release'), 'w', encoding='utf-8') as file:
                 file.write(RELEASE)
-            shutil.rmtree(self.libraries, ignore_errors=True)
-            os.replace(partial, self.libraries)
+            shutil.rmtree(self.path, ignore_errors=True)
+            os.replace(partial, self.path)
         except (OSError, zipfile.BadZipFile) as error:
             raise AnkiWebError(_('Installation des bibliothèques Anki impossible : {error}').format(error=error)) from error
         finally:
@@ -111,6 +98,20 @@ class AnkiWeb:
                 name=wheel['filename']))
         return data
 
+
+class AnkiWeb:
+    def __init__(self, directory, libraries, helper_source, interpreter):
+        self.directory, self.libraries = str(directory), libraries
+        self.helper_source, self.interpreter = helper_source, list(interpreter)
+
+    @property
+    def collection(self):
+        return os.path.join(self.directory, 'mirror', 'collection.anki2')
+
+    def ensure_libraries(self, on_step=lambda message: None):
+        if not self.libraries.is_installed():
+            self.libraries.install(on_step)
+
     def login(self, username, password, endpoint=''):
         return self._call({'action': 'login', 'username': username, 'password': password, 'endpoint': endpoint})
 
@@ -125,8 +126,9 @@ class AnkiWeb:
         shutil.rmtree(os.path.join(self.directory, 'mirror'), ignore_errors=True)
 
     def _call(self, request, on_step=lambda message: None):
-        if not self.is_installed():
+        if not self.libraries.is_installed():
             raise AnkiWebError(_('Les bibliothèques Anki ne sont pas installées.'))
+        os.makedirs(self.directory, exist_ok=True)
         helper = os.path.join(self.directory, 'helper.py')
         with open(helper, 'w', encoding='utf-8') as file:
             file.write(self.helper_source)
@@ -139,7 +141,7 @@ class AnkiWeb:
         except OSError as error:
             raise AnkiWebError(_('Lancement de la synchronisation impossible : {error}').format(error=error)) from error
 
-        process.stdin.write(json.dumps({'collection': self.collection, 'libraries': self.libraries, **request}))
+        process.stdin.write(json.dumps({'collection': self.collection, 'libraries': self.libraries.path, **request}))
         process.stdin.close()
         result = None
         for line in process.stdout:

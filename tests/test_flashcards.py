@@ -3,7 +3,7 @@ from dataclasses import dataclass
 
 from calibre_plugins.kindle_vocab_anki import flashcards
 from calibre_plugins.kindle_vocab_anki.cache import TranslationCache
-from calibre_plugins.kindle_vocab_anki.translators import ClaudeTranslator, OllamaTranslator
+from calibre_plugins.kindle_vocab_anki.llm import ClaudeLlm, OllamaLlm
 
 
 @dataclass
@@ -142,8 +142,8 @@ def test_claude_and_ollama_serve_the_extraction_schema(fake_server, tmp_path):
     fake_server.queue(200, {'message': {'content': answer}})
     passages = [Passage('free of that rotting stench')]
 
-    claude = flashcards.extract_flashcards(ClaudeTranslator('sk', base_url=fake_server.url), passages, 'fr', 'French', TranslationCache(tmp_path / 'a.sqlite3'))
-    ollama = flashcards.extract_flashcards(OllamaTranslator('gemma', fake_server.url), passages, 'fr', 'French', TranslationCache(tmp_path / 'b.sqlite3'))
+    claude = flashcards.extract_flashcards(ClaudeLlm('sk', base_url=fake_server.url), passages, 'fr', 'French', TranslationCache(tmp_path / 'a.sqlite3'))
+    ollama = flashcards.extract_flashcards(OllamaLlm('gemma', fake_server.url), passages, 'fr', 'French', TranslationCache(tmp_path / 'b.sqlite3'))
 
     assert claude == ollama
     assert claude[0].front == 'stench'

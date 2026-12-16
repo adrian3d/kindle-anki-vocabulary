@@ -10,8 +10,18 @@ from types import SimpleNamespace
 
 from qt.core import QApplication, QDialog, QLabel, QProgressDialog, QPushButton, Qt, QThread
 
-from calibre_plugins.kindle_vocab_anki import audio, config, dialog, i18n, phone
-from calibre_plugins.kindle_vocab_anki.ankiweb import AnkiWebError
+from calibre_plugins.kindle_vocab_anki import audio, config, i18n, phone
+from calibre_plugins.kindle_vocab_anki.errors import AnkiWebError
+from calibre_plugins.kindle_vocab_anki.llm import Llm
+from calibre_plugins.kindle_vocab_anki.services import Services
+from calibre_plugins.kindle_vocab_anki.translators import Translator
+from calibre_plugins.kindle_vocab_anki.ui.cards_dialog import CardsDialog
+from calibre_plugins.kindle_vocab_anki.ui.config_widget import ConfigWidget
+from calibre_plugins.kindle_vocab_anki.ui.export_bar import ExportBar
+from calibre_plugins.kindle_vocab_anki.ui.highlights_tab import HighlightsTab
+from calibre_plugins.kindle_vocab_anki.ui.main_dialog import MainDialog
+from calibre_plugins.kindle_vocab_anki.ui.send_dialogs import AnkiWebDialog, DeckChooser, PhoneDialog
+from calibre_plugins.kindle_vocab_anki.ui.vocab_tab import VocabTab
 
 CHECKED, UNCHECKED = Qt.CheckState.Checked, Qt.CheckState.Unchecked
 
@@ -88,11 +98,10 @@ def write_vocab_db(path, count):
     return path
 
 
-class FakeTranslator:
+class FakeTranslator(Translator):
     label = 'Faux'
-    contextual = True
-    batch_size = 10
     cache_id = 'fake'
+    batch_size = 10
 
     def __init__(self, translations=None, failures=None, on_translate=None):
         self.translations, self.failures = dict(translations or {}), dict(failures or {})
@@ -107,7 +116,7 @@ class FakeTranslator:
         return {item.key: self.translations[item.stem] for item in items if item.stem in self.translations}
 
 
-class FakeLlm:
+class FakeLlm(Llm):
     label = 'Faux'
     extraction_batch_size = 10
 
@@ -168,10 +177,9 @@ class FakeAnkiWeb:
         self.outcome = {'added': 2, 'replaced': 0, 'recreated': 0, 'unchanged': 0}
         self.error = None
 
-    def is_installed(self):
-        return self.installed
-
-    def install(self, on_step=lambda message: None):
+    def ensure_libraries(self, on_step=lambda message: None):
+        if self.installed:
+            return
         on_step('Téléchargement des bibliothèques Anki (1/8)…')
         self.calls.append(('install',))
         self.installed = True
@@ -201,21 +209,40 @@ class FakeAnkiWeb:
         self.calls.append(('forget',))
 
 
+class BenchServices(Services):
+    def __init__(self, settings, data_dir, bench):
+        super().__init__(settings, data_dir)
+        self.bench = bench
+
+    def translator(self, key):
+        return self.bench.translators.get(key) or super().translator(key)
+
+    def llm(self, key):
+        return self.bench.llms.get(key) or super().llm(key)
+
+    def audio_source(self, key):
+        return self.bench.audio_sources.get(key) or super().audio_source(key)
+
+    def ankiweb(self):
+        return self.bench.ankiweb
+
+    def connect_phone(self):
+        if self.bench.phone_error:
+            raise self.bench.phone_error
+        return self.bench.phone
+
+
 class Workbench:
     def __init__(self, root, desk, monkeypatch):
         self.desk, self.background = desk, False
         self.settings = config.prefs
         self.settings.clear()
-        self.translators, self.audio_sources = {}, {}
+        self.translators, self.llms, self.audio_sources = {}, {}, {}
         self.ankiweb, self.phone, self.phone_error = FakeAnkiWeb(), FakePhone(), None
         self.steps, self.progress, self.widgets, self.threads = [], [], [], []
 
         monkeypatch.setattr(config, 'config_dir', str(root))
-        make_translator, make_pronunciations = config.make_translator, config.make_pronunciations
-        monkeypatch.setattr(dialog, 'make_translator', lambda key: self.translators.get(key) or make_translator(key))
-        monkeypatch.setattr(dialog, 'make_pronunciations', lambda key: self.audio_sources.get(key) or make_pronunciations(key))
-        monkeypatch.setattr(dialog, 'make_ankiweb', lambda: self.ankiweb)
-        monkeypatch.setattr(phone, 'connect', self.connect_phone)
+        self.services = BenchServices(self.settings, config.data_dir(), self)
         monkeypatch.setattr(QDialog, 'exec', lambda window: desk.opened.append(window) or 0)
         # Sans crochet, PyQt interrompt tout le processus dès qu'un slot lève une exception.
         self.slot_errors = []
@@ -241,47 +268,41 @@ class Workbench:
 
     @property
     def cache(self):
-        return config.make_cache()
-
-    @property
-    def data_dir(self):
-        return config.data_dir()
-
-    def connect_phone(self):
-        if self.phone_error:
-            raise self.phone_error
-        return self.phone
+        return self.services.cache
 
     def keep(self, widget):
         self.widgets.append(widget)
         return widget
 
     def vocab_tab(self, path=''):
-        return self.keep(dialog.VocabTab(str(path)))
+        return self.keep(VocabTab(str(path), self.services))
 
     def highlights_tab(self, path=''):
-        return self.keep(dialog.HighlightsTab(str(path)))
+        return self.keep(HighlightsTab(str(path), self.services))
 
     def cards_dialog(self, cards):
-        return self.keep(dialog.CardsDialog(None, cards))
+        return self.keep(CardsDialog(None, self.services, cards))
 
     def export_bar(self, collect_notes, **options):
-        return self.keep(dialog.ExportBar(collect_notes, **options))
+        return self.keep(ExportBar(collect_notes, self.services, **options))
 
     def deck_chooser(self, existing_label):
-        return self.keep(dialog.DeckChooser(existing_label))
+        return self.keep(DeckChooser(existing_label, self.settings))
 
     def phone_dialog(self, notes, skipped=0, reverse_allowed=True, audio=''):
-        return self.keep(dialog.PhoneDialog(None, notes, skipped, reverse_allowed, audio))
+        return self.keep(PhoneDialog(None, self.services, notes, skipped, reverse_allowed, self._audio_source(audio)))
 
     def ankiweb_dialog(self, notes, skipped=0, reverse_allowed=True, audio=''):
-        return self.keep(dialog.AnkiWebDialog(None, notes, skipped, reverse_allowed, audio))
+        return self.keep(AnkiWebDialog(None, self.services, notes, skipped, reverse_allowed, self._audio_source(audio)))
+
+    def _audio_source(self, key):
+        return self.services.audio_source(key) if key else None
 
     def main_dialog(self, vocab_db='', clippings='', plugin=None):
-        return self.keep(dialog.MainDialog(None, str(vocab_db), str(clippings), plugin))
+        return self.keep(MainDialog(None, self.services, str(vocab_db), str(clippings), plugin))
 
     def config_widget(self):
-        return self.keep(config.ConfigWidget())
+        return self.keep(ConfigWidget(self.settings, config.apply_language))
 
     def plugin(self):
         return sys.modules['calibre_plugins.kindle_vocab_anki'].KindleVocabAnkiPlugin()

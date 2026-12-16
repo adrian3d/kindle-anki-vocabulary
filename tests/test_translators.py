@@ -1,16 +1,20 @@
 import json
 import sqlite3
+from types import SimpleNamespace
 
 import pytest
 
-from calibre_plugins.kindle_vocab_anki import translators
+from calibre_plugins.kindle_vocab_anki import llm, webservice
 from calibre_plugins.kindle_vocab_anki.cache import TranslationCache
+from calibre_plugins.kindle_vocab_anki.errors import TranslationError
+from calibre_plugins.kindle_vocab_anki.llm import ClaudeLlm, Llm, OllamaLlm
 from calibre_plugins.kindle_vocab_anki.translators import (
-    ClaudeTranslator,
     DeepLTranslator,
     Item,
-    OllamaTranslator,
-    TranslationError,
+    LlmTranslator,
+    RetryingLlmTranslator,
+    TranslationRun,
+    Translator,
     WiktionaryTranslator,
     translate_all,
 )
@@ -25,7 +29,15 @@ LLM_ANSWER = json.dumps({'translations': [{'id': 0, 'translation': 'puanteur'}, 
 
 @pytest.fixture(autouse=True)
 def no_retry_delay(monkeypatch):
-    monkeypatch.setattr(translators.time, 'sleep', lambda seconds: None)
+    monkeypatch.setattr(webservice.time, 'sleep', lambda seconds: None)
+
+
+def ClaudeTranslator(*arguments, **options):
+    return LlmTranslator(ClaudeLlm(*arguments, **options))
+
+
+def OllamaTranslator(*arguments, **options):
+    return RetryingLlmTranslator(OllamaLlm(*arguments, **options))
 
 
 def test_claude_sends_a_structured_request_and_maps_ids_back(fake_server):
@@ -114,7 +126,7 @@ def test_ollama_retries_missing_words_one_by_one_and_stops_batching(fake_server)
 def test_ollama_lists_models_and_reports_unreachable_server(fake_server):
     fake_server.queue(200, {'models': [{'name': 'mistral:latest'}, {'name': 'gemma3:4b'}]})
 
-    assert translators.list_ollama_models(fake_server.url) == ['gemma3:4b', 'mistral:latest']
+    assert llm.list_ollama_models(fake_server.url) == ['gemma3:4b', 'mistral:latest']
     with pytest.raises(TranslationError, match='connexion impossible'):
         OllamaTranslator('mistral', 'http://127.0.0.1:9').translate(ITEMS, 'en', 'fr')
     with pytest.raises(TranslationError, match='modèle'):
@@ -191,10 +203,8 @@ def test_wiktionary_reports_an_unavailable_language_pair(tmp_path, fake_server):
     assert list(tmp_path.iterdir()) == []
 
 
-class CountingTranslator:
+class CountingTranslator(Translator):
     cache_id = 'fake'
-    contextual = True
-    batch_size = 1
 
     def __init__(self):
         self.calls = []
@@ -288,3 +298,95 @@ def test_translate_all_serves_everything_from_the_cache_without_calling_the_sour
 
     assert result == {'en:stench': 'Stench', 'en:billowing': 'Billow'}
     assert translator.calls == [] and progress == [(2, 2)]
+
+
+class EchoLlm(Llm):
+    label = 'Écho'
+    cache_id = 'echo:1'
+    translation_batch_size = 7
+
+    def __init__(self):
+        self.requests = []
+
+    def complete_json(self, system, user, schema, effort=None):
+        self.requests.append((system, json.loads(user), schema, effort))
+        return {'translations': [{'id': entry['id'], 'translation': entry['lemma'].upper()} for entry in json.loads(user)]}
+
+
+def test_any_language_model_can_translate_and_lends_its_identity_to_the_translator():
+    model = EchoLlm()
+    translator = LlmTranslator(model)
+
+    result = translator.translate(ITEMS, 'en', 'fr')
+
+    assert result == {'en:stench': 'STENCH', 'en:billowing': 'BILLOW'}
+    assert (translator.label, translator.cache_id, translator.batch_size, translator.contextual) == ('Écho', 'echo:1', 7, True)
+    system, user, schema, effort = model.requests[0]
+    assert 'French speaker' in system and 'learning English' in system
+    assert [entry['lemma'] for entry in user] == ['stench', 'billow'] and effort is None
+    assert schema['properties']['translations']['items']['required'] == ['id', 'translation']
+
+
+class PreparingTranslator(CountingTranslator):
+    batch_size = 10
+
+    def __init__(self, failing=()):
+        super().__init__()
+        self.failing, self.prepared = failing, []
+
+    def prepare(self, source, target, on_step):
+        self.prepared.append((source, target))
+        on_step(f'Préparation {source} → {target}…')
+
+    def translate(self, items, source, target):
+        if source in self.failing:
+            raise TranslationError(f'pas de dictionnaire {source} → {target}')
+        return super().translate(items, source, target)
+
+
+WORDS = [
+    SimpleNamespace(key='en:stench', word='stench', stem='stench', usage='that rotting stench', lang='en'),
+    SimpleNamespace(key='fr:banquise', word='banquise', stem='banquise', usage='La banquise craquait.', lang='fr'),
+    SimpleNamespace(key='en:kefta', word='kefta', stem='kefta', usage='his black kefta', lang='en'),
+]
+
+
+def test_a_run_translates_each_source_language_in_turn_with_a_single_progress(tmp_path):
+    translator, progress, steps = PreparingTranslator(), [], []
+    run = TranslationRun(translator, TranslationCache(tmp_path / 'cache.sqlite3'), 'de')
+
+    run.translate(WORDS, lambda done, total: progress.append((done, total)), steps.append, lambda: False)
+
+    assert run.translated == {'en:stench': 'STENCH', 'en:kefta': 'KEFTA', 'fr:banquise': 'BANQUISE'}
+    assert translator.prepared == [('en', 'de'), ('fr', 'de')]
+    assert translator.calls == [['en:stench', 'en:kefta'], ['fr:banquise']]
+    assert progress == [(0, 3), (2, 3), (2, 3), (3, 3)]
+    assert steps == ['Préparation en → de…', 'Traduction en cours…', 'Préparation fr → de…', 'Traduction en cours…']
+
+
+def test_a_run_keeps_the_languages_translated_before_an_error_and_stops_when_cancelled(tmp_path):
+    cache = TranslationCache(tmp_path / 'cache.sqlite3')
+    failed = TranslationRun(PreparingTranslator(failing={'fr'}), cache, 'de')
+
+    with pytest.raises(TranslationError, match='pas de dictionnaire fr → de'):
+        failed.translate(WORDS, lambda done, total: None, lambda step: None, lambda: False)
+    assert failed.translated == {'en:stench': 'STENCH', 'en:kefta': 'KEFTA'}
+
+    cancelled = TranslationRun(PreparingTranslator(), TranslationCache(tmp_path / 'other.sqlite3'), 'de')
+    cancelled.translate(WORDS, lambda done, total: None, lambda step: None, lambda: True)
+    assert cancelled.translated == {} and cancelled.translator.calls == []
+
+
+def test_only_wiktionary_has_something_to_prepare(tmp_path, fake_server):
+    make_dictionary(tmp_path / 'source.sqlite3')
+    fake_server.queue(200, (tmp_path / 'source.sqlite3').read_bytes())
+    wiktionary, steps = WiktionaryTranslator(tmp_path / 'dictionaries', fake_server.url), []
+
+    DeepLTranslator('key', fake_server.url).prepare('en', 'fr', steps.append)
+    LlmTranslator(EchoLlm()).prepare('en', 'fr', steps.append)
+    wiktionary.prepare('en', 'fr', steps.append)
+    wiktionary.prepare('en', 'fr', steps.append)
+
+    assert steps == ['Téléchargement du dictionnaire Anglais → Français…']
+    assert [request['path'] for request in fake_server.requests] == ['/en-fr.sqlite3']
+    assert wiktionary.translate(ITEMS[:1], 'en', 'fr') == {'en:stench': 'puanteur'}

@@ -8,11 +8,8 @@ import tempfile
 import time
 from contextlib import closing
 
-try:
-    from calibre_plugins.kindle_vocab_anki.i18n import _
-except ImportError:
-    # Hors de calibre, dans les tests, les modules du plugin s'importent sans le préfixe calibre_plugins.
-    from i18n import _
+from calibre_plugins.kindle_vocab_anki.errors import PhoneError
+from calibre_plugins.kindle_vocab_anki.i18n import _
 
 ANKIDROID = 'com.ichi2.anki'
 INTENT_HANDLER = f'{ANKIDROID}/.IntentHandler'
@@ -30,10 +27,6 @@ NEEDS_CONFIRMATION = 'needs_confirmation'
 NODE = re.compile(r'<node\b[^>]*>')
 ATTRIBUTE = re.compile(r'([\w:-]+)="([^"]*)"')
 BOUNDS = re.compile(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]')
-
-
-class PhoneError(Exception):
-    pass
 
 
 def connect(adb=None, run=subprocess.run, sleep=time.sleep):

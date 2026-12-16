@@ -4,7 +4,7 @@ pytest.importorskip('PyQt6.QtWidgets')
 
 from qt.core import QProgressDialog
 
-from calibre_plugins.kindle_vocab_anki.apkg import Note
+from calibre_plugins.kindle_vocab_anki.notes import Note
 from calibre_plugins.kindle_vocab_anki.audio import SpeechError
 from workbench import FakeAudio, choices, choose, click, read_package
 

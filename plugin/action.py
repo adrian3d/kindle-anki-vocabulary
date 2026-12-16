@@ -1,16 +1,11 @@
-import getpass
-import glob
-import os
-
 from calibre.gui2.actions import InterfaceAction
 from qt.core import QIcon
 
-from calibre_plugins.kindle_vocab_anki.config import prefs
-from calibre_plugins.kindle_vocab_anki.dialog import MainDialog
+from calibre_plugins.kindle_vocab_anki import kindle
+from calibre_plugins.kindle_vocab_anki.config import data_dir, prefs
 from calibre_plugins.kindle_vocab_anki.i18n import _
-
-VOCAB_DB = os.path.join('system', 'vocabulary', 'vocab.db')
-CLIPPINGS = os.path.join('documents', 'My Clippings.txt')
+from calibre_plugins.kindle_vocab_anki.services import Services
+from calibre_plugins.kindle_vocab_anki.ui.main_dialog import MainDialog
 
 
 class KindleVocabAction(InterfaceAction):
@@ -22,17 +17,7 @@ class KindleVocabAction(InterfaceAction):
         self.qaction.triggered.connect(self.show_dialog)
 
     def show_dialog(self):
-        vocab_db = self._find(VOCAB_DB) or prefs['vocab_db']
-        clippings = self._find(CLIPPINGS) or prefs['clippings']
-        MainDialog(self.gui, vocab_db, clippings, self.interface_action_base_plugin).exec()
-
-    def _find(self, relative_path):
-        device = self.gui.device_manager.connected_device
-        user = getpass.getuser()
-        roots = [getattr(device, '_main_prefix', None)]
-        roots += glob.glob(f'/run/media/{user}/*') + glob.glob(f'/media/{user}/*') + glob.glob('/Volumes/*')
-        for root in filter(None, roots):
-            path = os.path.join(root, relative_path)
-            if os.path.isfile(path):
-                return path
-        return ''
+        device_root = getattr(self.gui.device_manager.connected_device, '_main_prefix', None)
+        vocab_db = kindle.find_file(kindle.VOCAB_DB, device_root) or prefs['vocab_db']
+        clippings = kindle.find_file(kindle.CLIPPINGS, device_root) or prefs['clippings']
+        MainDialog(self.gui, Services(prefs, data_dir()), vocab_db, clippings, self.interface_action_base_plugin).exec()

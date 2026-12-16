@@ -176,7 +176,7 @@ def test_it_only_offers_language_models_to_extract_flashcards(bench, clippings_f
 
 
 def test_it_extracts_flashcards_from_the_checked_highlights_and_opens_them_for_review(bench, clippings_file, desk):
-    bench.translators['claude'] = llm = FakeLlm(CARDS)
+    bench.llms['claude'] = llm = FakeLlm(CARDS)
     tab = bench.highlights_tab(clippings_file)
     choose(tab.target, 'en')
 
@@ -196,7 +196,7 @@ def test_it_extracts_flashcards_from_the_checked_highlights_and_opens_them_for_r
 
 
 def test_it_asks_the_model_again_only_when_told_to(bench, clippings_file, desk):
-    bench.translators['claude'] = llm = FakeLlm(CARDS)
+    bench.llms['claude'] = llm = FakeLlm(CARDS)
     tab = bench.highlights_tab(clippings_file)
 
     click(tab, 'Extraire vocabulaire et tournures…')
@@ -209,7 +209,7 @@ def test_it_asks_the_model_again_only_when_told_to(bench, clippings_file, desk):
 
 
 def test_it_says_when_there_is_nothing_to_extract_or_nothing_found(bench, clippings_file, desk):
-    bench.translators['claude'] = llm = FakeLlm()
+    bench.llms['claude'] = llm = FakeLlm()
     tab = bench.highlights_tab(clippings_file)
 
     click(tab, 'Extraire vocabulaire et tournures…')
@@ -223,8 +223,8 @@ def test_it_says_when_there_is_nothing_to_extract_or_nothing_found(bench, clippi
 
 
 def test_it_reports_the_errors_of_the_model(bench, clippings_file, desk):
-    bench.translators['claude'] = FakeLlm(error=TranslationError('Claude : requête refusée par le modèle'))
-    bench.translators['ollama'] = FakeLlm(error=RuntimeError('boum'))
+    bench.llms['claude'] = FakeLlm(error=TranslationError('Claude : requête refusée par le modèle'))
+    bench.llms['ollama'] = FakeLlm(error=RuntimeError('boum'))
     tab = bench.highlights_tab(clippings_file)
 
     click(tab, 'Extraire vocabulaire et tournures…')
@@ -242,8 +242,8 @@ def test_it_reports_the_errors_of_the_model(bench, clippings_file, desk):
 def test_it_asks_before_sending_many_passages_to_a_paid_service(bench, tmp_path, desk):
     path = tmp_path / 'My Clippings.txt'
     path.write_text(many_highlights(201), encoding='utf-8')
-    bench.translators['claude'] = paid = FakeLlm(cache_id='payant')
-    bench.translators['ollama'] = free = FakeLlm(cache_id='gratuit')
+    bench.llms['claude'] = paid = FakeLlm(cache_id='payant')
+    bench.llms['ollama'] = free = FakeLlm(cache_id='gratuit')
     tab = bench.highlights_tab(path)
 
     desk.answer = False
@@ -265,7 +265,7 @@ def test_it_stops_extracting_at_the_next_batch_when_cancelled(bench, tmp_path):
     path = tmp_path / 'My Clippings.txt'
     path.write_text(many_highlights(25), encoding='utf-8')
     tab = bench.highlights_tab(path)
-    bench.translators['claude'] = llm = FakeLlm()
+    bench.llms['claude'] = llm = FakeLlm()
     llm.complete_json = lambda *args, **kwargs: (click(tab.findChild(QProgressDialog), 'Annuler'), llm.calls.append(1), {'cards': []})[2]
 
     click(tab, 'Extraire vocabulaire et tournures…')

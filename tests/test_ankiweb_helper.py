@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 from calibre_plugins.kindle_vocab_anki import ankiweb_helper as helper
 from calibre_plugins.kindle_vocab_anki import apkg
+from calibre_plugins.kindle_vocab_anki.notes import Note
 
 AUTH_MESSAGE = 'AnkiWeb a refusé les identifiants. Reconnectez-vous.'
 
@@ -66,7 +67,7 @@ def test_it_logs_in_with_a_collection_of_its_own(tmp_path):
 
 def test_it_finds_the_notes_of_an_older_type_that_a_package_would_conflict_with(tmp_path):
     package, empty = tmp_path / 'deck.apkg', tmp_path / 'vide.apkg'
-    apkg.write_apkg(package, 'Deck', [apkg.Note('en:stench', 'stench', 'puanteur'), apkg.Note('en:billow', 'billow', 'onduler')])
+    apkg.write_apkg(package, 'Deck', [Note('en:stench', 'stench', 'puanteur'), Note('en:billow', 'billow', 'onduler')])
     apkg.write_apkg(empty, 'Deck', [])
     queries = []
     collection = SimpleNamespace(db=SimpleNamespace(list=lambda sql, *args: queries.append((sql, args)) or [7]))

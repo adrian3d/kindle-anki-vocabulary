@@ -2,11 +2,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import date, datetime
 
-try:
-    from calibre_plugins.kindle_vocab_anki.i18n import _
-except ImportError:
-    # Hors de calibre, dans les tests, les modules du plugin s'importent sans le préfixe calibre_plugins.
-    from i18n import _
+from calibre_plugins.kindle_vocab_anki.i18n import _
 
 ENTRY_SEPARATOR = '=========='
 TIME = r'(?P<hour>\d{1,2}):(?P<minute>\d{2}):(?P<second>\d{2})'
@@ -43,6 +39,11 @@ class Passage:
             parts.append(_('emp. {location}').format(location=span))
         parts.append(self.date.strftime('%d/%m/%Y'))
         return ' · '.join(parts)
+
+
+def read(path):
+    with open(path, encoding='utf-8-sig') as file:
+        return parse(file.read())
 
 
 def parse(content):

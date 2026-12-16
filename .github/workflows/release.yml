@@ -36,7 +36,7 @@ jobs:
       - name: Construire le fichier installable
         run: |
           cd plugin
-          zip -r "../kindle-vocab-anki-$GITHUB_REF_NAME.zip" . -x '__pycache__/*' '*.pyc'
+          zip -r "../kindle-vocab-anki-$GITHUB_REF_NAME.zip" . -x '*__pycache__*' '*.pyc'
 
       - name: Extraire les notes de version du changelog
         run: |

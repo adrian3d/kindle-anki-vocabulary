@@ -10,7 +10,6 @@ import tempfile
 import time
 import zipfile
 from contextlib import closing
-from dataclasses import dataclass, field
 
 # Un nouveau type de note plutôt qu'un champ ajouté à l'ancien : modifier ses champs forcerait une
 # synchronisation complète avec AnkiWeb.
@@ -114,21 +113,6 @@ BASE91 = (
 )
 
 
-@dataclass(frozen=True)
-class Note:
-    key: str
-    word: str
-    translation: str
-    sentence: str = ''
-    highlight: str = ''
-    book: str = ''
-    tags: tuple = field(default_factory=tuple)
-    note: str = ''
-    passage: bool = False
-    lang: str = ''
-    audio: str = ''
-
-
 def write_apkg(path, deck_name, notes, reverse=True, timestamp=None, media_dir=None):
     timestamp = time.time() if timestamp is None else timestamp
     media = sorted({note.audio for note in notes if note.audio and media_dir})
@@ -189,10 +173,6 @@ def highlight_sentence(sentence, word):
         return escaped
     pattern = re.compile(r'(?<!\w)' + re.escape(html.escape(word, quote=False)) + r'(?!\w)', re.IGNORECASE)
     return pattern.sub(lambda match: f'<b>{match.group(0)}</b>', escaped, count=1)
-
-
-def make_tag(text):
-    return re.sub(r'[^\w-]+', '-', text.strip().lower()).strip('-')[:60]
 
 
 def _write_collection(conn, deck_name, notes, reverse, timestamp):

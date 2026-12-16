@@ -5,7 +5,7 @@ import zipfile
 import pytest
 
 from calibre_plugins.kindle_vocab_anki import ankiweb
-from calibre_plugins.kindle_vocab_anki.ankiweb import AnkiWeb, AnkiWebError
+from calibre_plugins.kindle_vocab_anki.ankiweb import AnkiLibraries, AnkiWebError
 
 
 def make_wheel(module):
@@ -33,13 +33,13 @@ def pypi(fake_server):
 
 
 def test_it_downloads_verifies_and_unpacks_every_library(tmp_path, pypi):
-    client = AnkiWeb(str(tmp_path), '', ['python'], pypi.url, pypi.digests)
+    libraries = AnkiLibraries(tmp_path / 'ankiweb' / 'libs', pypi.url, pypi.digests)
     steps = []
 
-    assert not client.is_installed()
-    client.install(steps.append)
+    assert not libraries.is_installed()
+    libraries.install(steps.append)
 
-    assert client.is_installed()
+    assert libraries.is_installed()
     assert (tmp_path / 'ankiweb' / 'libs' / 'anki' / '__init__.py').read_text() == 'NAME = "anki"\n'
     assert (tmp_path / 'ankiweb' / 'libs' / 'certifi' / '__init__.py').exists()
     assert pypi.requests[0]['path'] == '/anki/26.09.4/json'
@@ -49,17 +49,17 @@ def test_it_downloads_verifies_and_unpacks_every_library(tmp_path, pypi):
 
 def test_it_refuses_a_library_whose_fingerprint_changed(tmp_path, pypi):
     tampered = {**pypi.digests, next(iter(pypi.digests)): '0' * 64}
-    client = AnkiWeb(str(tmp_path), '', ['python'], pypi.url, tampered)
+    libraries = AnkiLibraries(tmp_path / 'ankiweb' / 'libs', pypi.url, tampered)
 
     with pytest.raises(AnkiWebError, match='empreinte attendue'):
-        client.install()
+        libraries.install()
 
-    assert not client.is_installed()
+    assert not libraries.is_installed()
     assert not (tmp_path / 'ankiweb' / 'libs').exists() and not (tmp_path / 'ankiweb' / 'libs.partial').exists()
 
 
 def test_it_explains_an_unreachable_package_index(tmp_path):
-    client = AnkiWeb(str(tmp_path), '', ['python'], 'http://127.0.0.1:9')
+    libraries = AnkiLibraries(tmp_path / 'ankiweb' / 'libs', 'http://127.0.0.1:9')
 
     with pytest.raises(AnkiWebError, match='Téléchargement de « anki » impossible'):
-        client.install()
+        libraries.install()

@@ -20,9 +20,10 @@ class KindleVocabAnkiPlugin(InterfaceActionBase):
         return True
 
     def config_widget(self):
-        from calibre_plugins.kindle_vocab_anki.config import ConfigWidget
+        from calibre_plugins.kindle_vocab_anki.config import apply_language, prefs
+        from calibre_plugins.kindle_vocab_anki.ui.config_widget import ConfigWidget
 
-        return ConfigWidget()
+        return ConfigWidget(prefs, apply_language)
 
     def save_settings(self, config_widget):
         config_widget.save_settings()

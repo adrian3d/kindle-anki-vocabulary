@@ -14,7 +14,7 @@ PLUGIN = Path(__file__).resolve().parent.parent / 'plugin'
 
 def marked_texts():
     texts = set()
-    for path in PLUGIN.glob('*.py'):
+    for path in PLUGIN.rglob('*.py'):
         for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'))):
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in ('_', 'N_') \
                     and node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):

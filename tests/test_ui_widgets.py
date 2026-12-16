@@ -6,12 +6,12 @@ pytest.importorskip('PyQt6.QtWidgets')
 
 from qt.core import QApplication, QComboBox, QDate, QEvent, QKeyEvent, QMenu, QShowEvent, Qt, QTableWidgetItem, QToolButton
 
-from calibre_plugins.kindle_vocab_anki import dialog
+from calibre_plugins.kindle_vocab_anki.ui import widgets
 from workbench import checks, choices, set_checked
 
 
 def make_range(bench):
-    dates, changes = bench.keep(dialog.DateRange()), []
+    dates, changes = bench.keep(widgets.DateRange()), []
     dates.changed.connect(lambda: changes.append(dates.bounds()))
     return dates, changes
 
@@ -71,16 +71,16 @@ def test_the_span_of_the_rows_moves_the_unset_bounds_and_their_calendar(bench):
 
 
 def make_checklist(bench, count=4, is_filling=lambda: False):
-    table = bench.keep(dialog.make_table(('', 'Mot'), 1))
+    table = bench.keep(widgets.make_table(('', 'Mot'), 1))
     table.setRowCount(count)
     for row in range(count):
         check = QTableWidgetItem()
         check.setFlags(Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled)
         check.setCheckState(Qt.CheckState.Checked)
         table.setItem(row, 0, check)
-        table.setItem(row, 1, dialog.make_cell(f'mot {row}'))
+        table.setItem(row, 1, widgets.make_cell(f'mot {row}'))
     changes = []
-    checker = dialog.RowChecker(table, 0, is_filling, lambda: changes.append(checks(table)))
+    checker = widgets.RowChecker(table, 0, is_filling, lambda: changes.append(checks(table)))
     return table, checker, changes
 
 
@@ -227,7 +227,7 @@ def test_typing_a_deck_name_switches_back_to_a_new_deck(bench):
 
 
 def test_the_source_row_announces_the_chosen_file(bench, desk):
-    row, chosen = bench.keep(dialog.SourceRow('vocab.db', 'kindle-vocab-anki-db', ('Base', ['db']), '/ancien/vocab.db')), []
+    row, chosen = bench.keep(widgets.SourceRow('vocab.db', 'kindle-vocab-anki-db', ('Base', ['db']), '/ancien/vocab.db')), []
     row.changed.connect(chosen.append)
 
     row.browse()
@@ -242,22 +242,22 @@ def test_the_source_row_announces_the_chosen_file(bench, desk):
 def test_refilling_a_combo_keeps_its_choice_when_it_still_exists(bench):
     combo, changes = bench.keep(QComboBox()), []
     combo.currentIndexChanged.connect(changes.append)
-    dialog.fill_combo(combo, 'Tous les livres', [('dune', 'Dune (2)'), ('siege', 'Siege and Storm (1)')])
+    widgets.fill_combo(combo, 'Tous les livres', [('dune', 'Dune (2)'), ('siege', 'Siege and Storm (1)')])
     combo.setCurrentIndex(2)
 
-    dialog.fill_combo(combo, 'Tous les livres', [('siege', 'Siege and Storm (3)'), ('nansen', 'Vers le Pôle (1)')])
+    widgets.fill_combo(combo, 'Tous les livres', [('siege', 'Siege and Storm (3)'), ('nansen', 'Vers le Pôle (1)')])
 
     assert choices(combo) == ['Tous les livres', 'Siege and Storm (3)', 'Vers le Pôle (1)']
     assert combo.currentData() == 'siege'
 
-    dialog.fill_combo(combo, 'Tous les livres', [('nansen', 'Vers le Pôle (1)')])
+    widgets.fill_combo(combo, 'Tous les livres', [('nansen', 'Vers le Pôle (1)')])
 
     assert combo.currentData() is None
     assert changes == [2]
 
 
 def test_cells_show_their_text_as_a_tooltip_and_are_read_only_by_default(bench):
-    cell = dialog.make_cell('his black kefta billowing around him')
+    cell = widgets.make_cell('his black kefta billowing around him')
 
     assert cell.toolTip() == 'his black kefta billowing around him'
     assert not cell.flags() & Qt.ItemFlag.ItemIsEditable

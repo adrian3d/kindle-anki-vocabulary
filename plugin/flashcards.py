@@ -3,7 +3,10 @@ import json
 import re
 from dataclasses import asdict, dataclass
 
+from calibre_plugins.kindle_vocab_anki.i18n import N_
+
 KINDS = ('vocabulary', 'expression')
+KIND_LABELS = {'vocabulary': N_('Vocabulaire'), 'expression': N_('Tournure')}
 MAX_CARDS_PER_PASSAGE = 5
 # Le prompt demande 6 mots au plus : la marge garde les tournures longues mais légitimes.
 MAX_FRONT_WORDS = 8
@@ -94,39 +97,60 @@ def instructions(language):
     )
 
 
-def extract_flashcards(llm, passages, target, language, cache, on_progress=None, should_cancel=None, refresh=False):
-    provider = f'extract:{llm.cache_id}:{_digest(instructions(language))[:12]}'
-    passages = [passage for passage in passages if passage.text]
-    cards_by_passage, missing = {}, []
-    for index, passage in enumerate(passages):
-        cached = None if refresh else cache.get(provider, '', target, _digest(passage.text))
-        if cached is None:
-            missing.append(index)
-        else:
-            cards_by_passage[index] = [Flashcard(**{**card, 'book': passage.book}) for card in json.loads(cached)]
+class _KnownCards:
+    def __init__(self, cache, llm, language, target):
+        self.cache, self.target = cache, target
+        self.provider = f'extract:{llm.cache_id}:{_digest(instructions(language))[:12]}'
 
+    def get(self, passage):
+        cached = self.cache.get(self.provider, '', self.target, _digest(passage.text))
+        if cached is None:
+            return None
+        # Le titre vient du passage et non du cache : il a pu être nettoyé depuis l'analyse.
+        return [Flashcard(**{**card, 'book': passage.book}) for card in json.loads(cached)]
+
+    def put(self, passage, cards):
+        self.cache.put(self.provider, '', self.target, _digest(passage.text), '', json.dumps([asdict(card) for card in cards]))
+
+
+def extract_flashcards(llm, passages, target, language, cache, on_progress=None, should_cancel=None, refresh=False):
+    passages = [passage for passage in passages if passage.text]
+    known = _KnownCards(cache, llm, language, target)
+    cards_by_passage = {} if refresh else {
+        index: cards for index, passage in enumerate(passages) if (cards := known.get(passage)) is not None
+    }
+    missing = [index for index in range(len(passages)) if index not in cards_by_passage]
     done = len(passages) - len(missing)
     _notify(on_progress, done, len(passages))
 
     for start in range(0, len(missing), llm.extraction_batch_size):
         if should_cancel and should_cancel():
             break
-        batch = missing[start:start + llm.extraction_batch_size]
-        user = json.dumps([{'id': index, 'passage': passages[index].text} for index in batch], ensure_ascii=False)
-        response = llm.complete_json(instructions(language), user, SCHEMA, effort='medium')
-
-        extracted = {index: [] for index in batch}
-        for entry in response.get('cards') or []:
-            index = entry.get('passage_id')
-            card = _make_card(entry, passages[index]) if index in extracted else None
-            if card and len(extracted[index]) < MAX_CARDS_PER_PASSAGE:
-                extracted[index].append(card)
+        batch = {index: passages[index] for index in missing[start:start + llm.extraction_batch_size]}
+        extracted = _ask(llm, language, batch)
         for index, cards in extracted.items():
-            cache.put(provider, '', target, _digest(passages[index].text), '', json.dumps([asdict(card) for card in cards]))
+            known.put(batch[index], cards)
         cards_by_passage.update(extracted)
         done += len(batch)
         _notify(on_progress, done, len(passages))
 
+    return _without_overlaps(cards_by_passage)
+
+
+def _ask(llm, language, batch):
+    user = json.dumps([{'id': index, 'passage': passage.text} for index, passage in batch.items()], ensure_ascii=False)
+    response = llm.complete_json(instructions(language), user, SCHEMA, effort='medium')
+
+    extracted = {index: [] for index in batch}
+    for entry in response.get('cards') or []:
+        index = entry.get('passage_id')
+        card = _make_card(entry, batch[index]) if index in extracted else None
+        if card and len(extracted[index]) < MAX_CARDS_PER_PASSAGE:
+            extracted[index].append(card)
+    return extracted
+
+
+def _without_overlaps(cards_by_passage):
     kept = []
     for index in sorted(cards_by_passage):
         for card in cards_by_passage[index]:

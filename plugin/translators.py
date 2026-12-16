@@ -1,41 +1,23 @@
 import json
 import os
 import sqlite3
-import time
 import urllib.error
 import urllib.request
+from abc import ABC, abstractmethod
 from contextlib import closing
 from dataclasses import dataclass
 
-try:
-    from calibre_plugins.kindle_vocab_anki.i18n import N_, _
-except ImportError:
-    # Hors de calibre, dans les tests, les modules du plugin s'importent sans le préfixe calibre_plugins.
-    from i18n import N_, _
-
-LANGUAGES = {
-    'fr': 'French', 'en': 'English', 'es': 'Spanish', 'de': 'German', 'it': 'Italian',
-    'pt': 'Portuguese', 'nl': 'Dutch', 'sv': 'Swedish', 'no': 'Norwegian', 'da': 'Danish',
-    'fi': 'Finnish', 'pl': 'Polish', 'ru': 'Russian', 'el': 'Greek', 'tr': 'Turkish',
-    'ja': 'Japanese', 'zh': 'Chinese', 'ca': 'Catalan', 'la': 'Latin',
-}
-
-ANTHROPIC_URL = 'https://api.anthropic.com'
-ANTHROPIC_VERSION = '2026-10-21'
-ANTHROPIC_FALLBACK_BETA = 'server-side-fallback-2026-07-01'
-MODELS_WITH_SERVER_FALLBACK = {'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-fable-5-2', 'claude-fable-5-1'}
-DEFAULT_CLAUDE_MODEL = 'claude-opus-5-5'
+from calibre_plugins.kindle_vocab_anki.errors import TranslationError
+from calibre_plugins.kindle_vocab_anki.i18n import N_, _
+from calibre_plugins.kindle_vocab_anki.languages import language_name, localized_name
+from calibre_plugins.kindle_vocab_anki.webservice import request_json
 
 DEEPL_FREE_URL = 'https://api-free.deepl.com'
 DEEPL_PRO_URL = 'https://api.deepl.com'
 DEEPL_TARGET_VARIANTS = {'en': 'EN-GB', 'pt': 'PT-PT'}
 
-OLLAMA_URL = 'http://localhost:11434'
 WIKDICT_URL = 'https://download.wikdict.com/dictionaries/sqlite/2'
 WIKTIONARY_MAX_SENSES = 5
-
-RETRYABLE_STATUSES = {429, 500, 502, 503, 504, 529}
-MAX_ATTEMPTS = 3
 
 TRANSLATIONS_SCHEMA = {
     'type': 'object',
@@ -55,10 +37,6 @@ TRANSLATIONS_SCHEMA = {
 }
 
 
-class TranslationError(Exception):
-    pass
-
-
 @dataclass(frozen=True)
 class Item:
     key: str
@@ -67,182 +45,49 @@ class Item:
     usage: str
 
 
-def language_name(code):
-    return LANGUAGES.get(code, code)
-
-
-def request_json(url, payload=None, headers=None, timeout=120, label='Service'):
-    data = json.dumps(payload).encode('utf-8') if payload is not None else None
-    request = urllib.request.Request(url, data=data, headers={'Content-Type': 'application/json', **(headers or {})})
-
-    for attempt in range(1, MAX_ATTEMPTS + 1):
-        try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:
-                return json.loads(response.read().decode('utf-8'))
-        except urllib.error.HTTPError as error:
-            body = error.read().decode('utf-8', 'replace')
-            if error.code in RETRYABLE_STATUSES and attempt < MAX_ATTEMPTS:
-                time.sleep(float(error.headers.get('retry-after') or 2 ** attempt))
-                continue
-            raise TranslationError(_('{service} : HTTP {code} — {message}').format(
-                service=_(label), code=error.code, message=_error_message(body))) from error
-        except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
-            raise TranslationError(_('{service} : connexion impossible à {url} ({error})').format(
-                service=_(label), url=url, error=getattr(error, 'reason', error))) from error
-        except json.JSONDecodeError as error:
-            raise TranslationError(_('{service} : réponse illisible').format(service=_(label))) from error
-
-
-def _error_message(body):
-    try:
-        parsed = json.loads(body)
-    except json.JSONDecodeError:
-        return body[:300]
-    error = parsed.get('error', parsed.get('message', body))
-    if isinstance(error, dict):
-        error = error.get('message', error)
-    return str(error)[:300]
-
-
-def _llm_instructions(source, target):
-    return (
-        f'You are a bilingual lexicographer writing flashcards for a {language_name(target)} speaker '
-        f'who is learning {language_name(source)} by reading books.\n'
-        f'Each item has a word as it appears in a sentence, its dictionary form (lemma) and that sentence. '
-        f'Give the {language_name(target)} translation of the lemma in the sense it has in that sentence.\n'
-        'Write one to three short equivalents separated by commas, most fitting first. '
-        'Translate the lemma, not the inflected form: infinitive for verbs, singular for nouns. '
-        'No explanations, no quotes, no trailing period. '
-        'Return one translation per item, keeping the item ids.'
-    )
-
-
-def _llm_items(items):
-    return json.dumps(
-        [{'id': index, 'word': item.word, 'lemma': item.stem, 'sentence': item.usage} for index, item in enumerate(items)],
-        ensure_ascii=False,
-    )
-
-
-def _parse_llm_json(raw_json, label):
-    try:
-        parsed = json.loads(raw_json)
-    except (json.JSONDecodeError, TypeError) as error:
-        raise TranslationError(_('{service} : réponse JSON inattendue').format(service=_(label))) from error
-    if not isinstance(parsed, dict):
-        raise TranslationError(_('{service} : réponse JSON inattendue').format(service=_(label)))
-    return parsed
-
-
-def _map_llm_translations(items, response):
-    result = {}
-    for entry in response.get('translations') or []:
-        index, translation = entry.get('id'), (entry.get('translation') or '').strip()
-        if isinstance(index, int) and 0 <= index < len(items) and translation:
-            result[items[index].key] = translation
-    return result
-
-
-class ClaudeTranslator:
-    label = 'Claude'
+class Translator(ABC):
+    label = ''
+    cache_id = ''
+    # Une traduction contextuelle dépend de la phrase : le cache la garde avec elle.
     contextual = True
-    batch_size = 40
-    extraction_batch_size = 10
+    batch_size = 1
 
-    def __init__(self, api_key, model=DEFAULT_CLAUDE_MODEL, base_url=ANTHROPIC_URL):
-        self.api_key = api_key
-        self.model = model or DEFAULT_CLAUDE_MODEL
-        self.base_url = base_url.rstrip('/')
-        self.cache_id = f'claude:{self.model}'
+    # Ce dont le traducteur a besoin avant de traduire, comme un dictionnaire à télécharger.
+    def prepare(self, source, target, on_step):
+        pass
+
+    @abstractmethod
+    def translate(self, items, source, target):
+        raise NotImplementedError
+
+
+class LlmTranslator(Translator):
+    def __init__(self, llm):
+        self.llm, self.label, self.cache_id, self.batch_size = llm, llm.label, llm.cache_id, llm.translation_batch_size
 
     def translate(self, items, source, target):
-        response = self.complete_json(_llm_instructions(source, target), _llm_items(items), TRANSLATIONS_SCHEMA)
+        response = self.llm.complete_json(_llm_instructions(source, target), _llm_items(items), TRANSLATIONS_SCHEMA)
         return _map_llm_translations(items, response)
 
-    def complete_json(self, system, user, schema, effort='low'):
-        if not self.api_key:
-            raise TranslationError(_('Claude : clé d\'API manquante (Préférences du plugin)'))
 
-        headers = {'x-api-key': self.api_key, 'anthropic-version': ANTHROPIC_VERSION}
-        payload = {
-            'model': self.model,
-            'max_tokens': 16000,
-            'system': system,
-            'output_config': {'effort': effort, 'format': {'type': 'json_schema', 'schema': schema}},
-            'messages': [{'role': 'user', 'content': user}],
-        }
-        if self.model in MODELS_WITH_SERVER_FALLBACK:
-            headers['anthropic-beta'] = ANTHROPIC_FALLBACK_BETA
-            payload['fallbacks'] = 'default'
-
-        response = request_json(f'{self.base_url}/v1/messages', payload, headers, timeout=300, label=self.label)
-
-        stop_reason = response.get('stop_reason')
-        if stop_reason == 'refusal':
-            raise TranslationError(_('Claude : requête refusée par le modèle'))
-        if stop_reason == 'max_tokens':
-            raise TranslationError(_('Claude : réponse tronquée, réduisez la sélection'))
-
-        text = next((block['text'] for block in response.get('content', []) if block.get('type') == 'text'), '')
-        return _parse_llm_json(text, self.label)
-
-
-class OllamaTranslator:
-    label = 'Ollama'
-    contextual = True
-    batch_size = 10
-    extraction_batch_size = 2
-
-    def __init__(self, model, base_url=OLLAMA_URL):
-        self.model = model
-        self.base_url = (base_url or OLLAMA_URL).rstrip('/')
-        self.cache_id = f'ollama:{model}'
-
+class RetryingLlmTranslator(LlmTranslator):
     def translate(self, items, source, target):
-        result = self._translate_batch(items, source, target)
+        result = super().translate(items, source, target)
         missing = [item for item in items if item.key not in result]
         if len(items) > 1:
             # Les petits modèles locaux ne rendent souvent qu'une partie d'un lot.
             if len(missing) > len(items) / 2:
                 self.batch_size = 1
             for item in missing:
-                result.update(self._translate_batch([item], source, target))
+                result.update(super().translate([item], source, target))
         return result
 
-    def _translate_batch(self, items, source, target):
-        response = self.complete_json(_llm_instructions(source, target), _llm_items(items), TRANSLATIONS_SCHEMA)
-        return _map_llm_translations(items, response)
 
-    def complete_json(self, system, user, schema, effort=None):
-        if not self.model:
-            raise TranslationError(_('Ollama : aucun modèle choisi (Préférences du plugin)'))
-
-        response = request_json(
-            f'{self.base_url}/api/chat',
-            {
-                'model': self.model,
-                'stream': False,
-                'format': schema,
-                'options': {'temperature': 0},
-                'messages': [{'role': 'system', 'content': system}, {'role': 'user', 'content': user}],
-            },
-            timeout=600,
-            label=self.label,
-        )
-        return _parse_llm_json(response.get('message', {}).get('content', ''), self.label)
-
-
-def list_ollama_models(base_url=OLLAMA_URL):
-    response = request_json(f'{(base_url or OLLAMA_URL).rstrip("/")}/api/tags', timeout=5, label='Ollama')
-    return sorted(model['name'] for model in response.get('models', []))
-
-
-class DeepLTranslator:
+class DeepLTranslator(Translator):
     label = 'DeepL'
-    contextual = True
+    cache_id = 'deepl'
     # Le paramètre « context » vaut pour toute la requête : un mot par appel pour garder sa phrase.
     batch_size = 1
-    cache_id = 'deepl'
 
     def __init__(self, api_key, base_url=None):
         self.api_key = api_key
@@ -273,11 +118,11 @@ class DeepLTranslator:
         return result
 
 
-class WiktionaryTranslator:
+class WiktionaryTranslator(Translator):
     label = N_('Wiktionnaire')
+    cache_id = 'wiktionary'
     contextual = False
     batch_size = 200
-    cache_id = 'wiktionary'
 
     def __init__(self, dictionaries_dir, base_url=WIKDICT_URL):
         self.dictionaries_dir = str(dictionaries_dir)
@@ -285,6 +130,13 @@ class WiktionaryTranslator:
 
     def dictionary_path(self, source, target):
         return os.path.join(self.dictionaries_dir, f'{source}-{target}.sqlite3')
+
+    def prepare(self, source, target, on_step):
+        if os.path.exists(self.dictionary_path(source, target)):
+            return
+        on_step(_('Téléchargement du dictionnaire {source} → {target}…').format(
+            source=localized_name(source), target=localized_name(target)))
+        self.download(source, target)
 
     def translate(self, items, source, target):
         path = self.dictionary_path(source, target)
@@ -332,11 +184,25 @@ class WiktionaryTranslator:
         return None
 
 
-def _remove(path):
-    try:
-        os.remove(path)
-    except OSError:
-        pass
+class TranslationRun:
+    def __init__(self, translator, cache, target):
+        self.translator, self.cache, self.target = translator, cache, target
+        # Reste lisible après une erreur : les langues déjà traduites sont acquises.
+        self.translated = {}
+
+    def translate(self, words, on_progress, on_step, should_cancel):
+        groups, offset = {}, 0
+        for word in words:
+            groups.setdefault(word.lang, []).append(Item(word.key, word.word, word.stem, word.usage))
+
+        for lang, items in groups.items():
+            self.translator.prepare(lang, self.target, on_step)
+            on_step(_('Traduction en cours…'))
+            self.translated.update(translate_all(
+                self.translator, items, lang, self.target, self.cache,
+                lambda done, _total, offset=offset: on_progress(offset + done, len(words)), should_cancel,
+            ))
+            offset += len(items)
 
 
 def translate_all(translator, items, source, target, cache, on_progress=None, should_cancel=None):
@@ -364,6 +230,42 @@ def translate_all(translator, items, source, target, cache, on_progress=None, sh
         _notify(on_progress, done, len(items))
 
     return result
+
+
+def _llm_instructions(source, target):
+    return (
+        f'You are a bilingual lexicographer writing flashcards for a {language_name(target)} speaker '
+        f'who is learning {language_name(source)} by reading books.\n'
+        f'Each item has a word as it appears in a sentence, its dictionary form (lemma) and that sentence. '
+        f'Give the {language_name(target)} translation of the lemma in the sense it has in that sentence.\n'
+        'Write one to three short equivalents separated by commas, most fitting first. '
+        'Translate the lemma, not the inflected form: infinitive for verbs, singular for nouns. '
+        'No explanations, no quotes, no trailing period. '
+        'Return one translation per item, keeping the item ids.'
+    )
+
+
+def _llm_items(items):
+    return json.dumps(
+        [{'id': index, 'word': item.word, 'lemma': item.stem, 'sentence': item.usage} for index, item in enumerate(items)],
+        ensure_ascii=False,
+    )
+
+
+def _map_llm_translations(items, response):
+    result = {}
+    for entry in response.get('translations') or []:
+        index, translation = entry.get('id'), (entry.get('translation') or '').strip()
+        if isinstance(index, int) and 0 <= index < len(items) and translation:
+            result[items[index].key] = translation
+    return result
+
+
+def _remove(path):
+    try:
+        os.remove(path)
+    except OSError:
+        pass
 
 
 def _cache_context(translator, item):

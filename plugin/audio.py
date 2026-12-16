@@ -7,12 +7,11 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import wave
+from abc import ABC, abstractmethod
 from concurrent.futures import ThreadPoolExecutor
 
-try:
-    from calibre_plugins.kindle_vocab_anki.i18n import _
-except ImportError:
-    from i18n import _
+from calibre_plugins.kindle_vocab_anki.errors import SpeechError
+from calibre_plugins.kindle_vocab_anki.i18n import _
 
 API_URL = 'https://en.wiktionary.org/w/api.php'
 USER_AGENT = 'KindleVocabAnki/1.0'
@@ -32,15 +31,12 @@ OLLAMA_URL = 'http://localhost:11434'
 SPEECH_SAMPLE_RATE = 24000
 
 
-class SpeechError(Exception):
-    pass
-
-
 def is_lookup_candidate(word):
     return bool(word) and '...' not in word and '…' not in word and 'somebody' not in word and 'something' not in word
 
 
-class AudioSource:
+class AudioSource(ABC):
+    label = ''
     workers = 1
 
     def __init__(self, directory):
@@ -61,6 +57,7 @@ class AudioSource:
                     on_progress(done, len(items))
         return result
 
+    @abstractmethod
     def fetch(self, word, lang):
         raise NotImplementedError
 

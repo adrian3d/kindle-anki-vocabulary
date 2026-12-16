@@ -9,9 +9,9 @@ import pytest
 
 pytest.importorskip('anki')
 
-from calibre_plugins.kindle_vocab_anki import ankiweb
-from calibre_plugins.kindle_vocab_anki import apkg
-from calibre_plugins.kindle_vocab_anki.ankiweb import AnkiWeb, AnkiWebError
+from calibre_plugins.kindle_vocab_anki import ankiweb, apkg
+from calibre_plugins.kindle_vocab_anki.ankiweb import AnkiLibraries, AnkiWeb, AnkiWebError
+from calibre_plugins.kindle_vocab_anki.notes import Note
 
 HELPER = (Path(__file__).resolve().parent.parent / 'plugin' / 'ankiweb_helper.py').read_text(encoding='utf-8')
 
@@ -38,15 +38,15 @@ def server(tmp_path):
 
 def make_package(tmp_path, name, deck, *words):
     path = tmp_path / name
-    apkg.write_apkg(path, deck, [apkg.Note(f'en:{word}', word, f'traduction de {word}') for word in words])
+    apkg.write_apkg(path, deck, [Note(f'en:{word}', word, f'traduction de {word}') for word in words])
     return str(path)
 
 
 def make_client(directory):
-    client = AnkiWeb(str(directory), HELPER, [sys.executable, '-I'])
-    os.makedirs(client.libraries)
-    Path(client.marker).write_text(ankiweb.RELEASE, encoding='utf-8')
-    return client
+    libraries = AnkiLibraries(directory / 'libs')
+    os.makedirs(libraries.path)
+    Path(libraries.marker).write_text(ankiweb.RELEASE, encoding='utf-8')
+    return AnkiWeb(directory, libraries, HELPER, [sys.executable, '-I'])
 
 
 def connect(tmp_path, name, endpoint):
@@ -84,7 +84,8 @@ def test_it_reports_refused_credentials_and_a_missing_runtime(tmp_path, server):
     with pytest.raises(AnkiWebError, match='identifiants'):
         client.list_decks({'hkey': 'invalide', 'endpoint': server})
     with pytest.raises(AnkiWebError, match='pas installées'):
-        AnkiWeb(str(tmp_path / 'nowhere'), HELPER, [sys.executable]).list_decks({'hkey': 'x', 'endpoint': server})
+        AnkiWeb(tmp_path / 'nowhere', AnkiLibraries(tmp_path / 'nowhere' / 'libs'), HELPER, [sys.executable]).list_decks(
+            {'hkey': 'x', 'endpoint': server})
 
 
 def test_it_adds_cards_to_a_populated_account_without_forcing_a_full_sync(tmp_path, server):
@@ -119,8 +120,8 @@ def test_it_uploads_the_pronunciations_with_the_cards(tmp_path, server):
     (media_dir / 'kindle-en-stench.ogg').write_bytes(b'OggS-stench')
     package = tmp_path / 'audio.apkg'
     apkg.write_apkg(package, 'English vocabulary', [
-        apkg.Note('en:stench', 'stench', 'puanteur', lang='en', audio='kindle-en-stench.ogg'),
-        apkg.Note('en:billow', 'billow', 'onduler', lang='en'),
+        Note('en:stench', 'stench', 'puanteur', lang='en', audio='kindle-en-stench.ogg'),
+        Note('en:billow', 'billow', 'onduler', lang='en'),
     ], media_dir=media_dir)
     computer, account = connect(tmp_path, 'computer', server)
     steps = []
@@ -151,7 +152,7 @@ def test_it_leaves_cards_already_there_alone_unless_asked_to_replace_them(tmp_pa
     def package(name, deck, **translations):
         # Anki tient pour identique une note dont la date de modification n'a pas changé : chaque envoi a la sienne.
         path = tmp_path / name
-        apkg.write_apkg(path, deck, [apkg.Note(f'en:{word}', word, text) for word, text in translations.items()],
+        apkg.write_apkg(path, deck, [Note(f'en:{word}', word, text) for word, text in translations.items()],
                         timestamp=next(exports))
         return str(path)
 

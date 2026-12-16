@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from calibre_plugins.kindle_vocab_anki import ankiweb, i18n
-from calibre_plugins.kindle_vocab_anki.ankiweb import AnkiWeb, AnkiWebError
+from calibre_plugins.kindle_vocab_anki.ankiweb import AnkiLibraries, AnkiWeb, AnkiWebError
 
 ECHO = '''
 import json, sys
@@ -30,10 +30,10 @@ sys.exit(3)
 
 
 def make_client(directory, helper, interpreter=(sys.executable, '-I')):
-    client = AnkiWeb(str(directory), helper, list(interpreter))
-    os.makedirs(client.libraries)
-    Path(client.marker).write_text(ankiweb.RELEASE, encoding='utf-8')
-    return client
+    libraries = AnkiLibraries(directory / 'ankiweb' / 'libs')
+    os.makedirs(libraries.path)
+    Path(libraries.marker).write_text(ankiweb.RELEASE, encoding='utf-8')
+    return AnkiWeb(directory / 'ankiweb', libraries, helper, list(interpreter))
 
 
 def test_it_hands_the_request_to_the_helper_and_relays_its_steps(tmp_path):
@@ -75,9 +75,9 @@ def test_it_reports_a_helper_that_stops_without_answering_or_cannot_start(tmp_pa
 
 def test_it_needs_the_libraries_of_the_current_release(tmp_path):
     client = make_client(tmp_path, ECHO)
-    Path(client.marker).write_text('une ancienne version', encoding='utf-8')
+    Path(client.libraries.marker).write_text('une ancienne version', encoding='utf-8')
 
-    assert not client.is_installed()
+    assert not client.libraries.is_installed()
     with pytest.raises(AnkiWebError, match='pas installées'):
         client.login('lecteur@example.org', 'secret')
     assert not (tmp_path / 'ankiweb' / 'helper.py').exists()
@@ -92,7 +92,7 @@ def test_forgetting_the_account_deletes_the_local_copy_of_the_collection(tmp_pat
     client.forget()
 
     assert not (tmp_path / 'ankiweb' / 'mirror').exists()
-    assert client.is_installed()
+    assert client.libraries.is_installed()
 
 
 @pytest.mark.parametrize('system, machine, tag', [
@@ -111,15 +111,15 @@ def test_it_picks_the_anki_library_built_for_the_system(monkeypatch, system, mac
 def test_it_explains_a_library_missing_for_the_system_or_damaged(tmp_path, fake_server):
     fake_server.queue(200, {'urls': [{'filename': 'anki-26.09.4.tar.gz', 'url': f'{fake_server.url}/files/source'}]})
     with pytest.raises(AnkiWebError, match='Aucune version de « anki » pour ce système'):
-        AnkiWeb(str(tmp_path / 'a'), '', ['python'], fake_server.url, {}).install()
+        AnkiLibraries(tmp_path / 'a', fake_server.url, {}).install()
 
     wheel = f'anki-26.09.4-{ankiweb.platform_tag()}.whl'
     fake_server.queue(200, {'urls': [{'filename': wheel, 'url': f'{fake_server.url}/files/{wheel}'}]})
     fake_server.queue(200, b'pas une archive')
-    client = AnkiWeb(str(tmp_path / 'b'), '', ['python'], fake_server.url, {wheel: ankiweb.hashlib.sha256(b'pas une archive').hexdigest()})
+    libraries = AnkiLibraries(tmp_path / 'b', fake_server.url, {wheel: ankiweb.hashlib.sha256(b'pas une archive').hexdigest()})
     with pytest.raises(AnkiWebError, match='Installation des bibliothèques Anki impossible'):
-        client.install()
-    assert not client.is_installed() and not os.path.exists(client.libraries + '.partial')
+        libraries.install()
+    assert not libraries.is_installed() and not os.path.exists(libraries.path + '.partial')
 
 
 def test_a_new_installation_replaces_the_previous_libraries(tmp_path, fake_server):
@@ -135,10 +135,10 @@ def test_a_new_installation_replaces_the_previous_libraries(tmp_path, fake_serve
         digests[filename] = ankiweb.hashlib.sha256(wheel(name)).hexdigest()
         fake_server.queue(200, {'urls': [{'filename': filename, 'url': f'{fake_server.url}/files/{filename}'}]})
         fake_server.queue(200, wheel(name))
-    client = AnkiWeb(str(tmp_path), '', ['python'], fake_server.url, digests)
-    os.makedirs(os.path.join(client.libraries, 'ancienne'))
+    libraries = AnkiLibraries(tmp_path / 'libs', fake_server.url, digests)
+    os.makedirs(os.path.join(libraries.path, 'ancienne'))
 
-    client.install()
+    libraries.install()
 
-    assert client.is_installed()
-    assert sorted(os.listdir(client.libraries)) == sorted(['.release', 'anki', *(name for name, version in ankiweb.PURE_PACKAGES)])
+    assert libraries.is_installed()
+    assert sorted(os.listdir(libraries.path)) == sorted(['.release', 'anki', *(name for name, version in ankiweb.PURE_PACKAGES)])
