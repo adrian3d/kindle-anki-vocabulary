@@ -55,3 +55,14 @@ def test_a_job_sees_that_it_was_cancelled(qapp):
     worker.run()
 
     assert seen == [False, True]
+
+
+def test_a_job_can_narrow_the_errors_shown_as_they_are(qapp):
+    def job(feedback):
+        raise PermissionError('disque protégé en écriture')
+
+    worker, events = Worker(job, (TranslationError,)), []
+    worker.done.connect(lambda result, error: events.append(error))
+    worker.run()
+
+    assert events == ['Erreur inattendue : disque protégé en écriture']

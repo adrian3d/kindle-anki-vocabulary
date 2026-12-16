@@ -6,6 +6,9 @@ from qt.core import QThread, pyqtSignal
 from calibre_plugins.kindle_vocab_anki.errors import PluginError
 from calibre_plugins.kindle_vocab_anki.i18n import _
 
+# Les erreurs dont le message s'adresse tel quel à l'utilisateur ; toute autre est signalée comme inattendue.
+USER_ERRORS = (PluginError, OSError)
+
 
 @dataclass(frozen=True)
 class Feedback:
@@ -19,9 +22,9 @@ class Worker(QThread):
     step = pyqtSignal(str)
     done = pyqtSignal(object, str)
 
-    def __init__(self, job):
+    def __init__(self, job, user_errors=USER_ERRORS):
         super().__init__()
-        self.job, self.cancelled = job, False
+        self.job, self.user_errors, self.cancelled = job, user_errors, False
 
     def cancel(self):
         self.cancelled = True
@@ -30,7 +33,7 @@ class Worker(QThread):
         result, error = None, ''
         try:
             result = self.job(Feedback(self.progress.emit, self.step.emit, lambda: self.cancelled))
-        except (PluginError, OSError) as exception:
+        except self.user_errors as exception:
             error = str(exception)
         except Exception as exception:
             error = _('Erreur inattendue : {error}').format(error=exception)

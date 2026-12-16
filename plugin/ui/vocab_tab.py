@@ -4,6 +4,7 @@ from calibre.gui2 import error_dialog, info_dialog
 from qt.core import QCheckBox, QComboBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, Qt, QVBoxLayout, QWidget
 
 from calibre_plugins.kindle_vocab_anki import vocab
+from calibre_plugins.kindle_vocab_anki.errors import TranslationError
 from calibre_plugins.kindle_vocab_anki.glossary import Glossary
 from calibre_plugins.kindle_vocab_anki.i18n import N_, _
 from calibre_plugins.kindle_vocab_anki.languages import localized_languages, localized_name
@@ -180,7 +181,8 @@ class VocabTab(QWidget):
 
         progress = make_progress(self, _('Traduction en cours…'), len(words))
         run = TranslationRun(self.services.translator(provider), self.services.cache, target)
-        self.worker = Worker(lambda feedback: run.translate(words, feedback.progress, feedback.step, feedback.cancelled))
+        self.worker = Worker(lambda feedback: run.translate(words, feedback.progress, feedback.step, feedback.cancelled),
+                             (TranslationError,))
         self.worker.progress.connect(lambda done, _total: progress.setValue(done))
         self.worker.step.connect(progress.setLabelText)
         self.worker.done.connect(lambda _result, error: self.on_translated(progress, run.translated, error))

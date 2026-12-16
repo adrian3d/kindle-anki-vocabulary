@@ -332,3 +332,12 @@ def test_a_source_added_to_the_catalog_is_offered_and_translates(bench, vocab_db
     assert choices(tab.provider) == ['Wiktionnaire (hors ligne)', 'DeepL', 'Claude', 'Ollama (local)', 'Écho']
     assert translations(tab) == {'stench': 'hcnets', 'banquise': '', 'billowing': 'wollib'}
     assert bench.settings['provider'] == 'echo'
+
+
+def test_a_system_error_while_translating_is_reported_as_unexpected(bench, vocab_db, desk):
+    bench.translators['wiktionary'] = FakeTranslator(failures={'en': PermissionError('cache en lecture seule')})
+    tab = bench.vocab_tab(vocab_db)
+
+    click(tab, 'Traduire les mots cochés')
+
+    assert desk.errors == [('Vocabulaire Kindle', 'Erreur inattendue : cache en lecture seule')]

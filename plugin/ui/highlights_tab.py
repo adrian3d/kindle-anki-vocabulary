@@ -2,6 +2,7 @@ from calibre.gui2 import choose_save_file, error_dialog, info_dialog
 from qt.core import QApplication, QCheckBox, QComboBox, QGroupBox, QHBoxLayout, QLabel, QPushButton, Qt, QVBoxLayout, QWidget
 
 from calibre_plugins.kindle_vocab_anki import clippings, flashcards
+from calibre_plugins.kindle_vocab_anki.errors import TranslationError
 from calibre_plugins.kindle_vocab_anki.i18n import N_, _
 from calibre_plugins.kindle_vocab_anki.languages import language_name, localized_languages
 from calibre_plugins.kindle_vocab_anki.notes import make_quote_note, make_tag
@@ -142,7 +143,8 @@ class HighlightsTab(QWidget):
         progress = make_progress(self, _('Analyse des surlignages…'), len(passages))
         llm, cache, refresh = self.services.llm(provider), self.services.cache, self.refresh_cards.isChecked()
         self.worker = Worker(lambda feedback: flashcards.extract_flashcards(
-            llm, passages, target, language_name(target), cache, feedback.progress, feedback.cancelled, refresh))
+            llm, passages, target, language_name(target), cache, feedback.progress, feedback.cancelled, refresh),
+            (TranslationError,))
 
         def on_progress(done, total):
             progress.setValue(done)

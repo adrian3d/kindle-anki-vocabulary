@@ -271,3 +271,12 @@ def test_it_stops_extracting_at_the_next_batch_when_cancelled(bench, tmp_path):
     click(tab, 'Extraire vocabulaire et tournures…')
 
     assert llm.calls == [1]
+
+
+def test_a_system_error_while_extracting_is_reported_as_unexpected(bench, clippings_file, desk):
+    bench.llms['claude'] = FakeLlm(error=PermissionError('cache en lecture seule'))
+    tab = bench.highlights_tab(clippings_file)
+
+    click(tab, 'Extraire vocabulaire et tournures…')
+
+    assert desk.errors == [('Surlignages Kindle', 'Erreur inattendue : cache en lecture seule')]
