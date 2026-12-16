@@ -217,3 +217,14 @@ def test_the_send_windows_of_quote_cards_offer_no_reverse(bench, desk):
     click(bar, 'Envoyer au téléphone…')
 
     assert desk.opened[0].reverse.isHidden() and not desk.opened[0].reverse.isChecked()
+
+
+def test_a_pronunciation_source_that_cannot_be_built_is_reported_like_any_export_failure(bench, tmp_path, desk):
+    bench.settings['wikimedia_contact'] = None
+    bar = make_bar(bench)
+    desk.save_path = str(tmp_path / 'deck.apkg')
+
+    click(bar, 'Exporter…')
+
+    assert desk.errors == [('Export Anki', "Écriture impossible : Erreur inattendue : 'NoneType' object has no attribute 'strip'")]
+    assert bar.findChild(QProgressDialog).isHidden()

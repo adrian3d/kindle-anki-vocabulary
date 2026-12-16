@@ -11,6 +11,7 @@ from calibre_plugins.kindle_vocab_anki.audio import OllamaSpeech, Pronunciations
 from calibre_plugins.kindle_vocab_anki.cache import TranslationCache
 from calibre_plugins.kindle_vocab_anki.i18n import N_
 from calibre_plugins.kindle_vocab_anki.llm import ClaudeLlm, OllamaLlm
+from calibre_plugins.kindle_vocab_anki.packaging import Package
 from calibre_plugins.kindle_vocab_anki.translators import (
     DeepLTranslator, LlmTranslator, RetryingLlmTranslator, WiktionaryTranslator,
 )
@@ -81,6 +82,9 @@ class Services:
 
     def audio_source(self, key):
         return self.audio_sources[key].make(self)
+
+    def package(self, deck, notes, reverse, audio_provider=''):
+        return Package(deck, notes, reverse, self.audio_source(audio_provider) if audio_provider else None)
 
     def ankiweb(self):
         directory = self.path('ankiweb')

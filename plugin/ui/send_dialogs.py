@@ -6,7 +6,6 @@ from qt.core import (
 from calibre_plugins.kindle_vocab_anki import phone
 from calibre_plugins.kindle_vocab_anki.errors import PhoneError
 from calibre_plugins.kindle_vocab_anki.i18n import N_, _
-from calibre_plugins.kindle_vocab_anki.packaging import Package
 from calibre_plugins.kindle_vocab_anki.ui.workers import Worker
 
 
@@ -57,10 +56,10 @@ class DeckChooser(QGroupBox):
 class SendDialog(QDialog):
     title = button_label = button_tooltip = destination = existing_label = ''
 
-    def __init__(self, parent, services, notes, skipped, reverse_allowed=True, audio_source=None):
+    def __init__(self, parent, services, notes, skipped, reverse_allowed=True, audio_provider=''):
         super().__init__(parent)
-        self.settings, self.notes, self.worker = services.settings, notes, None
-        self.reverse_allowed, self.audio_source = reverse_allowed, audio_source
+        self.services, self.settings, self.notes, self.worker = services, services.settings, notes, None
+        self.reverse_allowed, self.audio_provider = reverse_allowed, audio_provider
         self.setWindowTitle(_(self.title))
         self.setMinimumWidth(580)
 
@@ -106,8 +105,8 @@ class SendDialog(QDialog):
     def update_state(self):
         self.send_button.setEnabled(self.can_send() and bool(self.chooser.deck_name()) and not self.busy())
 
-    def package(self, deck):
-        return Package(deck, self.notes, self.reverse.isChecked(), self.audio_source)
+    def write_package(self, deck, reverse, on_step, use):
+        return self.services.package(deck, self.notes, reverse, self.audio_provider).write_temporary(on_step, use)
 
     def run(self, task, on_done, message=N_('Opération en cours…')):
         self.worker = Worker(lambda feedback: task(feedback.step))
@@ -144,8 +143,8 @@ class PhoneDialog(SendDialog):
     destination = N_('AnkiDroid, par le câble USB')
     existing_label = N_('Ajouter à un deck existant du téléphone :')
 
-    def __init__(self, parent, services, notes, skipped, reverse_allowed=True, audio_source=None):
-        super().__init__(parent, services, notes, skipped, reverse_allowed, audio_source)
+    def __init__(self, parent, services, notes, skipped, reverse_allowed=True, audio_provider=''):
+        super().__init__(parent, services, notes, skipped, reverse_allowed, audio_provider)
         self.connect_phone, self.connected = services.connect_phone, False
         self.phone_status = QLabel('')
         self.phone_status.setWordWrap(True)
@@ -196,12 +195,11 @@ class PhoneDialog(SendDialog):
         self.chooser.set_decks(decks)
 
     def send(self):
-        deck = self.chooser.deck_name()
-        package = self.package(deck)
+        deck, reverse = self.chooser.deck_name(), self.reverse.isChecked()
         self.remember(deck)
         self.run(
-            lambda on_step: package.write_temporary(
-                on_step, lambda path, _has_media: self.connect_phone().send_package(path, on_step)),
+            lambda on_step: self.write_package(
+                deck, reverse, on_step, lambda path, _has_media: self.connect_phone().send_package(path, on_step)),
             lambda outcome: self.on_sent(deck, outcome),
             N_('Préparation du paquet…'),
         )
@@ -221,8 +219,8 @@ class AnkiWebDialog(SendDialog):
     destination = N_('votre compte AnkiWeb, directement depuis cet ordinateur')
     existing_label = N_('Ajouter à un deck existant du compte :')
 
-    def __init__(self, parent, services, notes, skipped, reverse_allowed=True, audio_source=None):
-        super().__init__(parent, services, notes, skipped, reverse_allowed, audio_source)
+    def __init__(self, parent, services, notes, skipped, reverse_allowed=True, audio_provider=''):
+        super().__init__(parent, services, notes, skipped, reverse_allowed, audio_provider)
         self.client = services.ankiweb()
 
         self.account_status = QLabel('')
@@ -314,12 +312,11 @@ class AnkiWebDialog(SendDialog):
         self.update_state()
 
     def send(self):
-        deck, account, replace = self.chooser.deck_name(), self.account(), self.replace.isChecked()
-        package = self.package(deck)
+        deck, reverse, account, replace = self.chooser.deck_name(), self.reverse.isChecked(), self.account(), self.replace.isChecked()
         self.remember(deck)
         self.run(
-            lambda on_step: package.write_temporary(
-                on_step, lambda path, has_media: self.client.export(account, path, on_step, has_media, replace, deck)),
+            lambda on_step: self.write_package(
+                deck, reverse, on_step, lambda path, has_media: self.client.export(account, path, on_step, has_media, replace, deck)),
             lambda result: self.on_sent(deck, result),
             N_('Préparation du paquet…'),
         )

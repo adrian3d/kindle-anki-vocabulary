@@ -251,7 +251,6 @@ def fill_combo(combo, all_label, entries):
 
 
 
-
 def make_choice(entries, chosen):
     combo = QComboBox()
     for value, label in entries:
@@ -261,7 +260,6 @@ def make_choice(entries, chosen):
 
 
 def make_progress(parent, label, total=0):
-    # Sans total, la tâche ne s'annule pas et la barre défile en continu.
     progress = QProgressDialog(label, _('Annuler') if total else '', 0, total, parent)
     if not total:
         progress.setCancelButton(None)

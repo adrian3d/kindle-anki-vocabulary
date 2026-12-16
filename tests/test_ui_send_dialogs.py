@@ -284,3 +284,13 @@ def test_an_idle_send_window_closes(bench):
     click(window, 'Fermer')
 
     assert closed == [True]
+
+
+def test_a_pronunciation_source_that_cannot_be_built_makes_the_send_fail_with_a_message(bench):
+    bench.settings['wikimedia_contact'] = None
+    window = bench.phone_dialog(NOTES, audio='wiktionary')
+
+    click(window, 'Envoyer')
+
+    assert window.progress.text() == "Échec : Erreur inattendue : 'NoneType' object has no attribute 'strip'"
+    assert bench.phone.received == []

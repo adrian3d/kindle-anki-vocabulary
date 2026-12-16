@@ -25,7 +25,7 @@ def test_a_job_reports_its_progress_and_steps_then_its_result(qapp):
 
 
 @pytest.mark.parametrize('error', [
-    TranslationError('Claude : requête refusée par le modèle'), PhoneError('Aucun téléphone détecté'),
+    PhoneError('Aucun téléphone détecté'),
     AnkiWebError('AnkiWeb a refusé les identifiants'), SpeechError('Ollama : aucun modèle audio choisi'),
     PermissionError('disque protégé en écriture'),
 ])
@@ -40,7 +40,11 @@ def test_any_other_error_is_reported_as_unexpected(qapp):
     def job(feedback):
         raise KeyError('hkey')
 
+    def translating(feedback):
+        raise TranslationError('Claude : requête refusée par le modèle')
+
     assert run(job) == [('done', None, "Erreur inattendue : 'hkey'")]
+    assert run(translating) == [('done', None, 'Erreur inattendue : Claude : requête refusée par le modèle')]
 
 
 def test_a_job_sees_that_it_was_cancelled(qapp):

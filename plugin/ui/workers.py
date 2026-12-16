@@ -3,11 +3,10 @@ from typing import Callable
 
 from qt.core import QThread, pyqtSignal
 
-from calibre_plugins.kindle_vocab_anki.errors import PluginError
+from calibre_plugins.kindle_vocab_anki.errors import AnkiWebError, PhoneError, SpeechError
 from calibre_plugins.kindle_vocab_anki.i18n import _
 
-# Les erreurs dont le message s'adresse tel quel à l'utilisateur ; toute autre est signalée comme inattendue.
-USER_ERRORS = (PluginError, OSError)
+USER_ERRORS = (PhoneError, AnkiWebError, SpeechError, OSError)
 
 
 @dataclass(frozen=True)

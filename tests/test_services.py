@@ -6,6 +6,7 @@ import pytest
 
 from calibre_plugins.kindle_vocab_anki import audio, config, phone, services
 from calibre_plugins.kindle_vocab_anki.llm import ClaudeLlm, OllamaLlm
+from calibre_plugins.kindle_vocab_anki.notes import Note
 from calibre_plugins.kindle_vocab_anki.services import Provider, Services, catalog
 from calibre_plugins.kindle_vocab_anki.translators import (
     DeepLTranslator, Item, LlmTranslator, RetryingLlmTranslator, Translator, WiktionaryTranslator, translate_all,
@@ -152,3 +153,13 @@ def test_calibre_debug_is_looked_up_next_to_calibre_then_on_the_path(tmp_path, m
     monkeypatch.setattr(sys, 'platform', 'win32')
     assert services.find_calibre_debug() == str(beside_calibre / 'calibre-debug.exe')
     assert os.path.isfile(services.find_calibre_debug())
+
+
+def test_a_package_gets_the_pronunciations_of_the_chosen_source_or_none(tmp_path):
+    built = make_services(tmp_path, ollama_audio_model='phonon')
+    notes = [Note('en:stench', 'stench', 'puanteur')]
+
+    silent, spoken = built.package('Anglais', notes, False), built.package('Anglais', notes, True, 'ollama')
+
+    assert (silent.deck, silent.notes, silent.reverse, silent.audio_source) == ('Anglais', notes, False, None)
+    assert isinstance(spoken.audio_source, audio.OllamaSpeech) and spoken.reverse

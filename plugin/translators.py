@@ -53,7 +53,6 @@ class Translator(ABC):
     contextual = True
     batch_size = 1
 
-    # Ce dont le traducteur a besoin avant de traduire, comme un dictionnaire à télécharger.
     def prepare(self, source, target, on_step):
         pass
 

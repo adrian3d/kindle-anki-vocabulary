@@ -3,7 +3,6 @@ from qt.core import QCheckBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QWid
 
 from calibre_plugins.kindle_vocab_anki import apkg
 from calibre_plugins.kindle_vocab_anki.i18n import N_, _
-from calibre_plugins.kindle_vocab_anki.packaging import Package
 from calibre_plugins.kindle_vocab_anki.ui.send_dialogs import SEND_DIALOGS
 from calibre_plugins.kindle_vocab_anki.ui.widgets import make_choice, make_progress
 from calibre_plugins.kindle_vocab_anki.ui.workers import Worker
@@ -83,8 +82,8 @@ class ExportBar(QWidget):
 
     def export_package(self, path, deck, notes, skipped):
         progress = make_progress(self, _('Préparation du paquet…'))
-        package = Package(deck, notes, self.reverse.isChecked(), self.chosen_audio_source())
-        self.worker = Worker(lambda feedback: package.write(path, feedback.step))
+        reverse, audio_provider = self.reverse.isChecked(), self.chosen_audio_provider()
+        self.worker = Worker(lambda feedback: self.services.package(deck, notes, reverse, audio_provider).write(path, feedback.step))
         self.worker.step.connect(progress.setLabelText)
         self.worker.done.connect(lambda _result, error: self.on_package_written(progress, error, path, deck, len(notes), skipped))
         self.worker.start()
@@ -117,14 +116,10 @@ class ExportBar(QWidget):
     def chosen_audio_provider(self):
         return self.audio_provider.currentData() if self.audio.isChecked() else ''
 
-    def chosen_audio_source(self):
-        provider = self.chosen_audio_provider()
-        return self.services.audio_source(provider) if provider else None
-
     def open_send_dialog(self, dialog_class):
         notes, skipped = self.collect_notes()
         if not notes:
             error_dialog(self, _(dialog_class.title), _('Rien à envoyer : cochez au moins une ligne exportable.'), show=True)
             return
         self.remember_audio()
-        dialog_class(self, self.services, notes, skipped, self.reverse_allowed, self.chosen_audio_source()).exec()
+        dialog_class(self, self.services, notes, skipped, self.reverse_allowed, self.chosen_audio_provider()).exec()

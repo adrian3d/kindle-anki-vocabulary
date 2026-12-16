@@ -290,13 +290,10 @@ class Workbench:
         return self.keep(DeckChooser(existing_label, self.settings))
 
     def phone_dialog(self, notes, skipped=0, reverse_allowed=True, audio=''):
-        return self.keep(PhoneDialog(None, self.services, notes, skipped, reverse_allowed, self._audio_source(audio)))
+        return self.keep(PhoneDialog(None, self.services, notes, skipped, reverse_allowed, audio))
 
     def ankiweb_dialog(self, notes, skipped=0, reverse_allowed=True, audio=''):
-        return self.keep(AnkiWebDialog(None, self.services, notes, skipped, reverse_allowed, self._audio_source(audio)))
-
-    def _audio_source(self, key):
-        return self.services.audio_source(key) if key else None
+        return self.keep(AnkiWebDialog(None, self.services, notes, skipped, reverse_allowed, audio))
 
     def main_dialog(self, vocab_db='', clippings='', plugin=None):
         return self.keep(MainDialog(None, self.services, str(vocab_db), str(clippings), plugin))
